@@ -8,6 +8,7 @@
                                               # ¿es fiable esta tienda?
     python -m findgnga.cli export copia.json  # copia de seguridad de tus datos (añade --with-key para incluir la API key)
     python -m findgnga.cli import copia.json  # restaurar en otro ordenador
+    python -m findgnga.cli demo [--port 8001] # demo pública con datos de ejemplo (no toca tus datos ni gasta claves)
 
 Para tenerlo vigilado, prográmalo (p. ej. con cron cada 6 h):
     0 */6 * * * cd /ruta/FindGnga && .venv/bin/python -m findgnga.cli refresh >> data/user/refresh.log 2>&1
@@ -122,6 +123,17 @@ def main(argv: list[str]) -> None:
             print("Restaurado:", ", ".join(backup.restore(json.load(fh))))
     elif cmd == "checkshop" and len(argv) > 1:
         sys.exit(asyncio.run(checkshop(argv[1:])))
+    elif cmd == "demo":
+        import os
+        import uvicorn
+        from . import demo
+        from . import desk as desk_mod
+        path = demo.seed()
+        os.environ["FINDGNGA_USER_DIR"], os.environ["FINDGNGA_DEMO"] = str(path), "1"
+        desk_mod.sync_profile(desk_mod.read_desk())
+        port = int(_opt(argv, "--port") or 8001)
+        print(f"Demo con datos de ejemplo en http://127.0.0.1:{port} (precios INVENTADOS; tus datos no se tocan)")
+        uvicorn.run("findgnga.main:app", host=_opt(argv, "--host") or "127.0.0.1", port=port)
     elif cmd == "diagnose":
         asyncio.run(diagnose(argv[1] if len(argv) > 1 else "ps5-slim-digital"))
     else:

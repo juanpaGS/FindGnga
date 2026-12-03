@@ -10,7 +10,7 @@ from datetime import date
 from typing import Any, Callable
 
 from . import desk as desk_mod
-from . import storage
+from . import insights, storage
 from .providers.base import norm
 
 # --- tipos: palabras (sin tildes) → kind del catálogo
@@ -156,12 +156,17 @@ def _card(d: dict[str, Any], why: list[str]) -> dict[str, Any]:
             "placeable": bool(d["rec"] and d["rec"]["placeable"]), "is_monitor": d["kind"] == "monitor"}
 
 
-def find(q: str, desk: dict[str, Any] | None = None, today: date | None = None, limit: int = 30) -> dict[str, Any]:
+def find(q: str, desk: dict[str, Any] | None = None, today: date | None = None, limit: int = 30,
+         show_hidden: bool = False) -> dict[str, Any]:
     """Busca en todo el catálogo. Si los filtros no dejan nada, los relaja y lo dice."""
     desk = desk if desk is not None else desk_mod.read_desk()
     R = desk_mod.Recs(desk_mod.Ctx(desk), today)
     P = parse(q)
     docs = _docs(R)
+    aff = insights.affinity()
+    hidden = [d for d in docs if d["p"]["id"] in aff["hide"]]
+    if not show_hidden:
+        docs = [d for d in docs if d["p"]["id"] not in aff["hide"]]
 
     def run(strict: bool) -> list[tuple[float, dict[str, Any], list[str]]]:
         out = []
@@ -190,6 +195,10 @@ def find(q: str, desk: dict[str, Any] | None = None, today: date | None = None, 
                 if d["compat"] < 60:
                     score -= 25
             score += 0.25 * (d["quality"] or 65)
+            extra, liked = insights.boost(d["p"], aff)   # aprende de lo que marcas con 👍
+            if extra:
+                score += extra
+                why = why + [liked]
             if P["max_price"]:
                 score += 10 * (1 - d["price"] / max(P["max_price"], 1))   # dentro del presupuesto, mejor si sobra
             out.append((score, d, why))
@@ -211,7 +220,12 @@ def find(q: str, desk: dict[str, Any] | None = None, today: date | None = None, 
             per.setdefault(x[1]["kind"], []).append(x)
         res = [x for i in range(3) for k in P["kinds"] for x in per.get(k, [])[i:i + 1]]
     items = [_card(d, why) for _, d, why in res[:limit]]
-    return {"query": q, "understood": understood, "relaxed": relaxed, "count": len(res), "items": items,
+    for it in items:
+        it["feedback"] = "like" if it["id"] in aff["like"] else "hide" if it["id"] in aff["hide"] else None
+    # anuncios reales ya vistos en tiendas que contienen lo que has escrito (catálogo que crece solo)
+    seen = insights.seen_listings(P["words"] or [w for w in norm(q).split() if len(w) > 2 and w not in STOP][:3])
+    return {"query": q, "understood": understood, "relaxed": relaxed, "count": len(res), "items": items, "seen": seen,
+            "hidden": len(hidden),
             "related": related(items[0]["id"], desk, today, R=R)["groups"] if items and not items[0]["is_monitor"] else []}
 
 

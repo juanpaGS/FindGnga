@@ -1,15 +1,15 @@
 # FindGnga — contexto para Claude
 
-Buscador local de gangas tecnológicas en España (v0.5). Foco actual: **PS5, monitores y accesorios**
+Buscador local de gangas tecnológicas en España (v1.0). Foco actual: **PS5, monitores y accesorios**
 para Black Friday, adaptados al escritorio del usuario. El usuario aprende el ecosistema Claude: añadir "ficha" breve al usar
 una herramienta por primera vez en el proyecto (ver preferencias del usuario).
 
 ## Stack y arranque
-- Python ≥3.10 + FastAPI (`findgnga/`), web sin build (`web/`: index.html, app.js, desk-view.js, desk3d.js, styles.css).
+- Python ≥3.10 + FastAPI (`findgnga/`), web sin build (`web/`: index.html, app.js, desk-view.js, panel.js, desk3d.js, styles.css).
 - 3D: Three.js r160 copiado en `web/vendor/three/` (import map en index.html; sin npm ni CDN).
 - `./run.sh` (macOS/Linux) · `run.bat` (Windows) → http://127.0.0.1:8000
-- Tests: `.venv/bin/python -m pytest -q` (112 tests). CI: `.github/workflows/tests.yml`.
-- CLI: `python -m findgnga.cli refresh|diagnose|doctor|export|import`.
+- Tests: `.venv/bin/python -m pytest -q` (126 tests). CI: `.github/workflows/tests.yml`.
+- CLI: `python -m findgnga.cli refresh|diagnose|doctor|export|import|checkshop|demo`.
 
 ## Mapa del código
 - `scoring/monitors.py` calidad + compatibilidad (Mac: ppi/USB-C/W; PS5: HDMI 2.1/4K120/VRR).
@@ -72,3 +72,14 @@ una herramienta por primera vez en el proyecto (ver preferencias del usuario).
 - v0.9 buscador propio `finder.py`: `parse` (tipos, rasgos, usos como «videollamadas», «menos de N €») y `find` sobre
   accesorios + monitores (si nada cumple, relaja filtros y lo avisa); `related` = alternativas (más barata / mejor) y
   complementos (`COMPLEMENTS`). API `/api/find?q=`, `/api/related/{id}`; web: «🔎 ¿Qué buscas?» arriba de Accesorios.
+- v1.0 `insights.py`: alertas de precio (`settings.targets`, estados hit/near/waiting/unknown, `check_alerts` + bucle
+  `alert_loop` cada `alerts_auto_hours` arrancado en `lifespan`, `alert_log`/`alert_state.new_hits`), `history` (mínimo
+  diario con `trusted_points`: sin tiendas sospechosas ni fuera de banda), 👍/🙈 (`feedback`, `affinity`, `boost`),
+  `seen_listings` («Visto en tiendas» del índice propio), `metrics`. `bundle.py` packs con presupuesto (mochila, uno por
+  tipo; sin ordenador en el escritorio compat neutra 70 + `note`). `vision.py` foto → dispositivos con Claude
+  (`claude-opus-5-5`, salida JSON con esquema; clave `anthropic_key` en Ajustes o ANTHROPIC_API_KEY; 412 sin clave).
+  `demo.py` + `cli demo` (data/demo, historial INVENTADO tienda «demo», `FINDGNGA_DEMO=1` bloquea claves/búsquedas → 403).
+- v1.0 web: pestaña 📊 Mi panel (`panel.js`: bento de métricas, alertas con `sparkline()` accesible, avisos del
+  navegador, insignia en la pestaña); en Accesorios packs, 👍/🙈, historial al abrir fila; foto en Mi escritorio.
+  Diseño según skill ui-ux-pro-max: variantes `data-look` cristal (defecto) / bento / oled en ⚙️ Ajustes → 🎨 Estilo visual
+  (localStorage `findgnga-look`), `prefers-reduced-transparency`, objetivos ≥44 px en `pointer: coarse`.

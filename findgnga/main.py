@@ -15,13 +15,40 @@ from . import backup as backup_mod
 from . import doctor as doctor_mod
 from . import predict as predict_mod
 from . import desk as desk_mod
-from . import finder, search, shopcheck, storage
+import asyncio
+import base64
+import binascii
+from contextlib import asynccontextmanager
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
+from . import bundle, demo, finder, insights, search, shopcheck, storage, vision
 from . import settings as settings_mod
 from .pricing import deals, live
 from .providers import engine, serpapi
 
-app = FastAPI(title="FindGnga", description="Buscador de gangas de tecnología en España")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Al arrancar: comprobador de alertas en segundo plano (cada `alerts_auto_hours`; 0 = apagado)."""
+    task = asyncio.create_task(insights.alert_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+app = FastAPI(title="FindGnga", description="Buscador de gangas de tecnología en España", lifespan=lifespan)
 WEB_DIR = storage.ROOT / "web"
+
+
+@app.middleware("http")
+async def demo_guard(request: Request, call_next):
+    """Modo demo: no se guardan claves ni se busca en tiendas (ni SerpApi ni Anthropic)."""
+    if demo.blocked(request.method, request.url.path):
+        return JSONResponse({"detail": "Modo demo: esta acción está desactivada. Instala FindGnga en tu ordenador para usarla."},
+                            status_code=403)
+    return await call_next(request)
 
 
 # ---------------------------------------------------------------- modelos
@@ -219,6 +246,8 @@ class SettingsIn(BaseModel):
     verify_top: int | None = Field(None, ge=0, le=20)
     resolve_links: int | None = Field(None, ge=0, le=10)
     serpapi_cache_hours: float | None = Field(None, ge=0, le=72)
+    alerts_auto_hours: float | None = Field(None, ge=0, le=168)
+    anthropic_key: str | None = None  # None = no cambiar; "" = borrar
 
 
 class TargetIn(BaseModel):
@@ -227,7 +256,8 @@ class TargetIn(BaseModel):
 
 @app.get("/api/settings")
 def read_settings() -> dict[str, Any]:
-    return {**settings_mod.public(settings_mod.get()), "provider_info": engine.PROVIDERS, "serpapi_usage": serpapi.usage()}
+    return {**settings_mod.public(settings_mod.get()), "provider_info": engine.PROVIDERS, "serpapi_usage": serpapi.usage(),
+            "demo": demo.enabled()}
 
 
 @app.put("/api/settings")
@@ -424,9 +454,82 @@ def suggest_items(type: Literal[desk_mod.ITEM_TYPES], q: str = Query("", max_len
 
 
 @app.get("/api/find")
-def api_find(q: str = Query("", max_length=160)) -> dict[str, Any]:
+def api_find(q: str = Query("", max_length=160), show_hidden: bool = False) -> dict[str, Any]:
     """Buscador del catálogo en lenguaje natural (local, sin gastar consultas)."""
-    return finder.find(q)
+    return finder.find(q, show_hidden=show_hidden)
+
+
+# ---------------------------------------------------------------- v1.0: alertas, historial, gustos, packs, métricas
+
+class FeedbackIn(BaseModel):
+    action: Literal["like", "hide", "clear"]
+
+
+class PhotoIn(BaseModel):
+    image: str = Field(..., max_length=8_000_000)   # data URL «data:image/jpeg;base64,…»
+
+
+@app.get("/api/alerts")
+def api_alerts() -> dict[str, Any]:
+    """Tus alertas de precio: estado (alcanzada, cerca, esperando), mejor precio fiable y su historial."""
+    return insights.alerts()
+
+
+@app.post("/api/alerts/check")
+async def api_alerts_check(live: bool = True, force: bool = False) -> dict[str, Any]:
+    """Comprueba ahora todas las alertas (busca precios si `live`)."""
+    res = await insights.check_alerts(live=live, force=force)
+    return {**insights.alerts(), "check": res}
+
+
+@app.get("/api/history/{product_id}")
+def api_history(product_id: str, days: int = Query(90, ge=7, le=365)) -> dict[str, Any]:
+    """Precio mínimo fiable por día (sin tiendas sospechosas ni precios imposibles)."""
+    if not engine.find_product(product_id):
+        raise HTTPException(404, "Producto desconocido")
+    return insights.history(product_id, days)
+
+
+@app.post("/api/feedback/{product_id}")
+def api_feedback(product_id: str, f: FeedbackIn) -> dict[str, Any]:
+    """👍 me gusta / 🙈 no me interesa: la búsqueda y los packs aprenden de esto."""
+    if not engine.find_product(product_id):
+        raise HTTPException(404, "Producto desconocido")
+    return insights.set_feedback(product_id, f.action)
+
+
+@app.get("/api/feedback")
+def api_feedback_list() -> dict[str, Any]:
+    return insights.feedback()
+
+
+@app.get("/api/bundle")
+def api_bundle(budget: float = Query(..., gt=0, le=20000), goal: str = Query("auto", max_length=40)) -> dict[str, Any]:
+    """La mejor combinación de accesorios que cabe en tu presupuesto (precios sin buscar = orientativos)."""
+    if goal not in bundle.GOALS:
+        raise HTTPException(422, "Objetivo desconocido")
+    return bundle.build(budget, goal)
+
+
+@app.get("/api/metrics")
+def api_metrics() -> dict[str, Any]:
+    """Cifras del proyecto: ahorro, fuentes, tiendas sospechosas, consumo de SerpApi…"""
+    return insights.metrics()
+
+
+@app.post("/api/desk/photo")
+def api_desk_photo(p: PhotoIn) -> dict[str, Any]:
+    """Foto del escritorio → objetos que se ven (sugerencias que el usuario confirma). No se guarda la foto."""
+    head, _, data = p.image.partition(",")
+    media = head.removeprefix("data:").removesuffix(";base64") if head.startswith("data:") else ""
+    try:
+        raw = base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(400, "La imagen no es válida") from None
+    try:
+        return vision.analyze(raw, media)
+    except vision.VisionError as e:
+        raise HTTPException(e.status, str(e)) from None
 
 
 @app.get("/api/related/{product_id}")

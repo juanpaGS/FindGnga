@@ -1,15 +1,94 @@
 # 🎯 FindGnga — buscador de gangas tecnológicas (España)
 
-Primera versión centrada en **monitores** y **PS5** para el Black Friday.
-No busca "el más barato" a secas: busca **el mejor equilibrio calidad/precio
-para lo que tú ya tienes en casa**.
+Proyecto personal: una web **local** (FastAPI + HTML/JS sin build) que no busca «el más barato» a secas,
+sino **el mejor equilibrio calidad/precio para lo que ya tienes en tu escritorio**, y te avisa cuando baja.
+
+**Qué hace (v1.0)**
+
+| | |
+|---|---|
+| 🪑 **Mi escritorio 3D** | Montas tu mesa real (medidas en cm) con tus dispositivos; FindGnga sabe qué puertos, pulgadas y chip tienes. |
+| 📷 **Reconocer por foto** | Subes una foto de tu mesa y Claude (visión) propone los dispositivos; tú eliges cuáles añadir. Opcional, con tu clave de Anthropic. |
+| 🔎 **Buscador en lenguaje natural** | «webcam para videollamadas de menos de 80 €» → productos compatibles con tu escritorio, alternativas y complementos. |
+| 💶 **Packs con presupuesto** | «Tengo 200 €»: la mejor combinación (mochila por tipos) con compatibilidad y calidad. |
+| 🔔 **Alertas de precio** | Precio objetivo por producto, comprobación automática cada N horas y aviso del navegador. |
+| 📈 **Gráfica de precio** | Mínimo diario visto (sin tiendas sospechosas ni precios imposibles) con tu objetivo marcado. |
+| 👍 / 🙈 **Aprende de ti** | Lo que te gusta sube en las recomendaciones; lo que ocultas desaparece. |
+| 🏬 **Visto en tiendas** | Índice propio de anuncios: si una fuente falla hoy, se usa su último precio (marcado). |
+| 🛡️ **¿Es fiable?** | Detector de tiendas falsas (dominio, precio, pago, IBAN, RDAP). |
+| 📊 **Mi panel** | Ahorro encontrado, alertas, fuentes que más ahorran y consumo de SerpApi. |
+| 🧪 **Modo demo** | `python -m findgnga.cli demo` enseña la app con datos de ejemplo sin tocar los tuyos. |
+
+Los precios de referencia del catálogo de accesorios son **orientativos**; los de la demo son **inventados** y
+están marcados como tales.
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+  subgraph Web["web/ (sin build)"]
+    UI["index.html · app.js<br/>desk-view.js · panel.js"]
+    D3["desk3d.js (Three.js)"]
+  end
+  subgraph API["findgnga/main.py (FastAPI)"]
+    direction TB
+    F["finder.py<br/>lenguaje natural"]
+    B["bundle.py<br/>packs (mochila)"]
+    DK["desk.py · devices.py<br/>escritorio y compatibilidad"]
+    I["insights.py<br/>alertas · historial · 👍/🙈 · métricas"]
+    V["vision.py<br/>foto → dispositivos"]
+    S["search.py · scoring/<br/>ranking monitores y PS5"]
+    E["providers/engine.py<br/>búsqueda multi-fuente"]
+    VR["verify.py · shopcheck.py<br/>precio real y fiabilidad"]
+    PI["price_index.py<br/>índice propio"]
+  end
+  subgraph Fuentes
+    SA["SerpApi<br/>(Google Shopping, Amazon, eBay)"]
+    PC["PcComponentes · Chollometro<br/>Rebuy · tiendas"]
+    AN["API de Anthropic<br/>(Claude, visión)"]
+  end
+  DATA[("data/*.json catálogo<br/>data/user/ tus datos")]
+  UI -->|fetch /api| API
+  D3 --- UI
+  E --> SA & PC
+  E --> VR --> PI
+  V --> AN
+  F & B & DK & I & S --> DATA
+  E & PI --> DATA
+```
+
+- **Sin base de datos ni build**: todo son JSON en `data/` (catálogo, versionado) y `data/user/` (tuyo, en `.gitignore`).
+- **Honestidad de precios**: los precios no comprobados se marcan «orientativo»; los anuncios de tiendas sospechosas
+  nunca son «el mejor»; si una fuente falla se muestra el último precio con su fecha.
+- **Claves**: SerpApi y Anthropic se guardan sólo en `data/user/settings.json` desde ⚙️ Ajustes (o por variables de
+  entorno `SERPAPI_KEY` / `ANTHROPIC_API_KEY`). La foto sólo sale del ordenador al pulsar «Analizar» y no se guarda.
+
+## Diseño de la interfaz
+
+Hecho siguiendo las pautas de la skill **ui-ux-pro-max** (accesibilidad primero, estado con icono + texto + color,
+objetivos táctiles ≥ 44 px, movimiento que respeta *reduced motion*, gráficas con resumen para lector de pantalla).
+En ⚙️ Ajustes → 🎨 *Estilo visual* hay tres variantes:
+
+- 🫧 **Cristal** (por defecto): fondo aurora y paneles translúcidos (*liquid glass*).
+- 🍱 **Bento sólido**: tarjetas opacas y redondeadas, sin desenfoque; más legible y ligero en ordenadores modestos.
+- 🌑 **OLED nocturno**: negro puro con acento verde «ahorro».
+
+Si el sistema pide *reducir transparencia*, el cristal pasa a superficies sólidas automáticamente.
+
+### Probar la demo
+
+```bash
+.venv/bin/python -m findgnga.cli demo        # http://127.0.0.1:8001
+```
+
+Crea `data/demo/` con un escritorio de ejemplo, historial de precios inventado y dos alertas. En demo no se guardan
+claves ni se busca en tiendas.
 
 ## Cómo funciona
 
-1. **Encuesta de tu setup** (pestaña *Mi setup*): qué dispositivos tienes
-   (MacBook con su chip y RAM, PC, PS5, Xbox, Switch…), para qué usarás el
-   monitor, presupuesto, tamaño y si priorizas precio o calidad. Se guarda en
-   `data/user/profile.json`.
+1. **Tu escritorio** (pestaña *🪑 Mi escritorio*): los dispositivos que tienes (MacBook con su chip y RAM, PC,
+   PS5, monitor, periféricos…) alimentan tu perfil. Usos y presupuestos se ajustan en *⚙️ Ajustes → 🎯 Tus gustos*.
+   Se guarda en `data/user/desk.json` y `data/user/profile.json`.
 2. **Monitores**: cada monitor recibe tres notas (0-100):
    - **Calidad** — nitidez (ppi), color, HDR/contraste, Hz y ergonomía,
      ponderadas según tus usos (programar pesa nitidez; jugar pesa Hz y HDR…).
@@ -193,34 +272,31 @@ Tests:
 
 ```
 findgnga/
-  main.py              API FastAPI + web estática
+  main.py              API FastAPI + web estática (+ guardia del modo demo)
+  finder.py            buscador en lenguaje natural y productos relacionados
+  bundle.py            packs con presupuesto (mochila por tipos)
+  insights.py          alertas, historial de precios, 👍/🙈, métricas
+  vision.py            reconocer el escritorio por foto (Claude)
+  demo.py              datos de ejemplo y modo demo
+  desk.py, devices.py  escritorio, catálogo de modelos y compatibilidad
   search.py            ranking de monitores y PS5
   scoring/monitors.py  notas de calidad y compatibilidad (con motivos)
-  pricing/core.py      envío + cupones → precio final
-  pricing/live.py      lectura de precio desde la URL de la tienda
-  pricing/deals.py     feeds RSS de Chollometro
-  providers/           búsqueda automática: engine (orquestador + filtros), serpapi,
-                       chollometro, idealo, stores, extract (JSON-LD / JSON incrustado)
+  pricing/             precio final (envío, cupones), lectura en la tienda, Chollometro
+  providers/           búsqueda multi-fuente: engine, serpapi, pccomponentes, rebuy, chollometro, verify…
+  price_index.py       índice propio de anuncios
+  shopcheck.py         detector de tiendas falsas
   predict.py           predicción de bajadas y plan de ahorro
-  settings.py          ajustes (API key, fuentes, caducidad, alertas)
-  providers/verify.py  verificación en la tienda, fiabilidad, duplicados
-  doctor.py            comprobación de la instalación
-  backup.py            copia de seguridad / restauración de data/user
-  cli.py               refresh / diagnose / doctor / export / import
-  storage.py           ficheros JSON
-data/
-  monitors.json        catálogo de monitores (fichas editables)
-  consoles.json        PS5 y su PVP oficial
-  stores.json          tiendas, envío, enlaces de búsqueda, trucos de cupones
-  promos.json          cupones compartidos
-  events.json          calendario de rebajas y descuentos típicos (editable)
-  user/                tu perfil, precios y cupones (no se sube a git)
-web/                   interfaz (HTML/CSS/JS sin dependencias)
+  settings.py          ajustes (claves, fuentes, alertas)
+  cli.py               refresh / diagnose / doctor / export / import / checkshop / demo
+data/                  catálogos editables (monitores, consolas, accesorios, tiendas, eventos, mesas)
+  user/                tus datos (no se sube a git)
+web/                   interfaz: app.js, desk-view.js, panel.js, desk3d.js, styles.css
+tests/                 pytest
 ```
 
 ## Próximos pasos posibles
 
-- Notificaciones push/email de las alertas.
+- Avisos por email/Telegram además de los del navegador.
 - Afinar los lectores beta con los HTML guardados por el diagnóstico.
 - Más categorías (portátiles, SSD, auriculares…) reutilizando el mismo motor.
 - Adaptadores específicos por tienda cuando la lectura genérica no baste.

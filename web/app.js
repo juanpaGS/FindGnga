@@ -942,6 +942,26 @@ async function viewSettings() {
       <label for="key" class="sr-only">API key de SerpApi</label>
       <div class="row"><input type="text" id="key" autocomplete="off" spellcheck="false" placeholder="${st.serpapi_key_set ? "Guardada (" + esc(st.serpapi_key_hint) + ") – escribe otra para cambiarla" : "Pega aquí tu API key"}">
         <div><button type="button" class="primary" id="saveKey">Guardar</button> ${st.serpapi_key_set ? `<button type="button" class="ghost" id="delKey">Quitar</button>` : ""}</div></div></div>
+    <div class="panel" style="margin-top:12px"><h3>🎨 Estilo visual</h3>
+      <div class="look-grid" role="radiogroup" aria-label="Estilo visual">
+        ${[["glass", "🫧 Cristal", "Fondo aurora y paneles translúcidos (el actual)."],
+           ["bento", "🍱 Bento sólido", "Tarjetas opacas y redondeadas, sin desenfoque: más legible y ligero en ordenadores modestos."],
+           ["oled", "🌑 OLED nocturno", "Negro puro con acento verde «ahorro». Siempre oscuro, cómodo de noche."]].map(([v, t, d]) =>
+          `<label class="look-opt"><input type="radio" name="look" value="${v}" ${(document.documentElement.dataset.look || "glass") === v ? "checked" : ""}>
+            <span class="look-sw look-${v}" aria-hidden="true"></span><span><b>${t}</b><br><span class="small muted">${d}</span></span></label>`).join("")}
+      </div></div>
+    <div class="panel" style="margin-top:12px"><h3>🔔 Alertas de precio</h3>
+      <label>Comprobar mis alertas automáticamente cada <input type="number" id="alh" min="0" max="168" step="1" value="${st.alerts_auto_hours ?? 12}" style="width:80px;display:inline-block"> horas
+        (0 = sólo cuando pulse «Comprobar ahora»)</label>
+      <p class="small muted">Funciona mientras FindGnga esté abierto. Cada comprobación busca el precio de cada producto con alerta (gasta consultas de SerpApi si la tienes).
+        Verás el resultado en <a href="#panel" data-go="panel">📊 Mi panel</a>.</p></div>
+    <div class="panel" style="margin-top:12px"><h3>📷 Reconocer el escritorio por foto (opcional)</h3>
+      <p class="small">Sube una foto en 🪑 Mi escritorio y Claude (de Anthropic) dirá qué dispositivos ve. Necesita una clave de
+        <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a> (de pago por uso: cada foto cuesta céntimos).
+        La clave se guarda sólo en tu ordenador y la foto únicamente se envía a Anthropic cuando la subes; no se guarda.</p>
+      <label for="akey" class="sr-only">Clave de Anthropic</label>
+      <div class="row"><input type="text" id="akey" autocomplete="off" spellcheck="false" placeholder="${st.anthropic_key_set ? "Guardada (" + esc(st.anthropic_key_hint) + ") – escribe otra para cambiarla" : "Pega aquí tu clave sk-ant-…"}">
+        <div><button type="button" class="primary" id="saveAKey">Guardar</button> ${st.anthropic_key_set ? `<button type="button" class="ghost" id="delAKey">Quitar</button>` : ""}</div></div></div>
     <div class="panel" style="margin-top:12px"><h3>Fuentes</h3>
       ${st.provider_info.map((p) => `<label class="src"><input type="checkbox" data-prov="${p.id}" ${st.providers[p.id] ? "checked" : ""}>
         <b>${esc(p.name)}</b>${p.beta ? ` <span class="badge b-est">beta</span>` : ""}<br><span class="small muted">${esc(p.desc)}</span></label>`).join("")}
@@ -1024,6 +1044,24 @@ async function viewSettings() {
     if (!k) { $("#serr").textContent = "Pega primero la API key"; $("#key").focus(); return; }
     if (await save({ serpapi_key: k })) { await viewSettings(); $("#key")?.focus(); }
   };
+  app.querySelectorAll('input[name="look"]').forEach((r) => r.onchange = () => {
+    const v = r.value, root = document.documentElement;
+    const apply = () => { if (v === "glass") delete root.dataset.look; else root.dataset.look = v; };
+    if (document.startViewTransition && !reducedMotion()) {
+      const vt = document.startViewTransition(apply);
+      vt.ready.catch(() => {}); vt.updateCallbackDone.catch(() => {}); vt.finished.catch(() => {});
+    } else apply();
+    try { localStorage.setItem("findgnga-look", v); } catch (e) { /* sin almacenamiento */ }
+    toast(`Estilo: ${r.closest("label").querySelector("b").textContent}`);
+  });
+  $("#alh").onchange = (e) => save({ alerts_auto_hours: Math.max(0, Math.min(168, +e.target.value || 0)) });
+  $("#saveAKey").onclick = async () => {
+    const k = $("#akey").value.trim();
+    if (!k) { $("#serr").textContent = "Pega primero la clave de Anthropic"; $("#akey").focus(); return; }
+    if (await save({ anthropic_key: k })) { await viewSettings(); $("#akey")?.focus(); }
+  };
+  $("#delAKey") && ($("#delAKey").onclick = async () => { if (await save({ anthropic_key: "" })) { await viewSettings(); $("#akey")?.focus(); } });
+  bindResultActions(app, () => {});
   $("#delKey") && ($("#delKey").onclick = async () => { if (await save({ serpapi_key: "" })) { await viewSettings(); $("#key")?.focus(); } });
   app.querySelectorAll("[data-prov]").forEach((c) => c.onchange = () => save({ providers: { ...state.settings.providers, [c.dataset.prov]: c.checked } }));
   $("#age").onchange = (e) => save({ max_offer_age_days: +e.target.value || 3 });
@@ -1045,8 +1083,8 @@ async function viewSettings() {
 /* ------------------------------------------------------------------ router */
 
 const VIEWS = { profile: () => go("desk"), monitors: viewMonitors, ps5: viewPS5, shopcheck: viewShopCheck, when: viewWhen, promos: viewPromos, settings: viewSettings };
-const VIEW_ORDER = ["desk", "accessories", "monitors", "ps5", "shopcheck", "when", "promos", "settings"];
-const VIEW_TITLES = { desk: "Mi escritorio", accessories: "Accesorios", monitors: "Monitores", ps5: "PS5", shopcheck: "¿Es fiable esta tienda?",
+const VIEW_ORDER = ["panel", "desk", "accessories", "monitors", "ps5", "shopcheck", "when", "promos", "settings"];
+const VIEW_TITLES = { panel: "Mi panel", desk: "Mi escritorio", accessories: "Accesorios", monitors: "Monitores", ps5: "PS5", shopcheck: "¿Es fiable esta tienda?",
   when: "Cuándo comprar", promos: "Cupones", settings: "Ajustes" };
 let navSeq = 0;
 
@@ -1178,7 +1216,13 @@ document.addEventListener("input", (e) => {
     app.innerHTML = `<h1>FindGnga</h1><p class="error" role="alert">No se pudo conectar con el servidor: ${esc(e.message)}</p>`;
     return;
   }
+  if (state.settings.demo) {
+    const b = document.createElement("div");
+    b.className = "demo-banner"; b.setAttribute("role", "note");
+    b.innerHTML = `<b>🧪 Modo demo</b> · datos y precios <b>de ejemplo</b> (inventados). No busca en tiendas ni guarda claves.`;
+    document.querySelector(".topbar")?.after(b);
+  }
   const hash = location.hash.slice(1);
-  const free = ["settings", "desk", "accessories"];
+  const free = ["settings", "desk", "accessories", "panel"];
   go(VIEWS[hash] && (state.profile.devices?.length || free.includes(hash)) ? hash : "desk");
 })();

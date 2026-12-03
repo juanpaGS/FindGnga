@@ -221,6 +221,8 @@ async function viewDesk() {
         <h3><span class="d3-step">2</span> ➕ Añade lo que tienes encima</h3>
         <p class="small muted" style="margin:0 0 8px">Elige el tipo y escribe el modelo: se rellenan sus medidas y puertos.</p>
         <div class="type-grid" id="types">${DESK_TYPES.map((t) => `<button class="type-btn" data-type="${t.type}"><span aria-hidden="true">${t.emoji}</span>${esc(t.name)}</button>`).join("")}</div>
+        <details class="photo-box" id="photoBox"><summary class="small"><span aria-hidden="true">📷</span> <b>¿Prefieres una foto?</b> Reconoce lo que hay en tu mesa</summary>
+          <div id="photoInner"></div></details>
         <form id="addForm" class="add-form" hidden>
           <label class="small" for="addModel"><b id="addTitle"></b> · ¿qué modelo es?</label>
             <div class="ac-wrap"><input type="text" id="addModel" autocomplete="off" maxlength="120" role="combobox" aria-expanded="false"
@@ -651,7 +653,82 @@ async function viewDesk() {
     await persist(editing ? `${model} actualizado` : `${model} añadido a la mesa`);
     if (!editing) { state.desk3d.select(id); select(id); }
   };
+  bindPhoto(async (picked) => {
+    for (const s2 of picked) {
+      const ident = await api("/api/desk/identify", { method: "POST", body: { type: s2.type, model: s2.model, catalog_id: s2.catalog_id } });
+      state.deskItems.push({ id: uid(), type: s2.type, model: ident.name || s2.model, specs: ident.specs, catalog_id: ident.catalog_id,
+        ...(ident.dims ? { dims_auto: ident.dims } : {}) });
+    }
+    await persist(`${picked.length} objeto${picked.length > 1 ? "s" : ""} añadido${picked.length > 1 ? "s" : ""} desde la foto`);
+  });
   renderList();
+}
+
+/* --- 📷 reconocer el escritorio por foto (v1.0). La foto sólo se envía a Anthropic al pulsar «Analizar». */
+async function bindPhoto(onAdd) {
+  const box = $("#photoInner"); if (!box) return;
+  if (!state.settings) { try { state.settings = await api("/api/settings"); } catch (e) { /* sin ajustes: se trata como sin clave */ } }
+  const hasKey = !!state.settings?.anthropic_key_set;
+  if (!hasKey) {
+    box.innerHTML = `<p class="small">Para reconocer una foto hace falta una clave de Anthropic (Claude). Añádela en
+      <a href="#settings" data-go="settings">⚙️ Ajustes → 📷 Reconocer por foto</a>; después vuelve aquí.</p>`;
+    bindResultActions(box, () => {}); return;
+  }
+  box.innerHTML = `<p class="small muted">Haz una foto de frente con buena luz. Se envía a Anthropic sólo al analizarla y no se guarda.
+      Después eliges qué añadir: nada se añade solo.</p>
+    <label class="photo-drop" id="photoDrop"><input type="file" id="photoFile" accept="image/jpeg,image/png,image/webp" class="sr-only">
+      <span aria-hidden="true">🖼️</span> <span id="photoLbl">Elige o arrastra una foto (JPG, PNG o WebP)</span></label>
+    <img id="photoPrev" class="photo-prev" alt="Vista previa de la foto elegida" hidden>
+    <div class="actions" style="justify-content:flex-start"><button type="button" class="primary small" id="photoGo" disabled>🔍 Analizar foto</button></div>
+    <div id="photoOut" aria-live="polite"></div>`;
+  let dataUrl = null;
+  const shrink = (file) => new Promise((res, rej) => {   // máx. 1600 px: más rápido y barato, igual de útil
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      res(c.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => rej(new Error("No se pudo leer la imagen")); img.src = url;
+  });
+  const take = async (file) => {
+    if (!file || !/^image\//.test(file.type)) { notify("Elige una imagen", { type: "error" }); return; }
+    try { dataUrl = await shrink(file); } catch (e) { notify(e.message, { type: "error" }); return; }
+    $("#photoPrev").src = dataUrl; $("#photoPrev").hidden = false;
+    $("#photoLbl").textContent = file.name; $("#photoGo").disabled = false; $("#photoOut").innerHTML = "";
+  };
+  $("#photoFile").onchange = (e) => take(e.target.files[0]);
+  const drop = $("#photoDrop");
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files[0]); };
+  $("#photoGo").onclick = async (e) => {
+    e.target.disabled = true; e.target.setAttribute("aria-busy", "true");
+    $("#photoOut").innerHTML = skeleton("lines", { n: 3, label: "Analizando la foto (unos segundos)…" });
+    try {
+      const r = await api("/api/desk/photo", { method: "POST", body: { image: dataUrl } });
+      if (!r.items.length) { $("#photoOut").innerHTML = `<p class="small">No he reconocido dispositivos. Prueba con más luz o más cerca.</p>`; return; }
+      $("#photoOut").innerHTML = `<fieldset class="photo-list"><legend class="small"><b>${r.items.length}</b> objeto${r.items.length > 1 ? "s" : ""} — marca los que quieras añadir:</legend>
+        ${r.items.map((it, i) => `<label class="photo-item"><input type="checkbox" data-pi="${i}" ${it.confidence >= 60 ? "checked" : ""}>
+          <span><b>${typeInfo(it.type).emoji} ${esc(it.name)}</b> <span class="small muted">${esc(it.type_label)}</span>
+            ${it.source === "catalog" ? `<span class="badge b-rec">✓ en el catálogo</span>` : `<span class="badge">ficha deducida</span>`}
+            <span class="small conf ${it.confidence >= 75 ? "good" : it.confidence >= 50 ? "warn" : "bad"}">${it.confidence} % seguro</span>
+            <br><span class="small muted">${esc(it.evidence)}</span></span></label>`).join("")}
+        ${r.notes ? `<p class="small muted">ℹ️ ${esc(r.notes)}</p>` : ""}
+        <div class="actions" style="justify-content:flex-start"><button type="button" class="primary small" id="photoAdd">➕ Añadir los marcados</button></div></fieldset>`;
+      $("#photoAdd").onclick = async () => {
+        const picked = [...$("#photoOut").querySelectorAll("[data-pi]:checked")].map((c) => r.items[+c.dataset.pi]);
+        if (!picked.length) { notify("Marca al menos uno"); return; }
+        $("#photoAdd").disabled = true;
+        try { await onAdd(picked); $("#photoOut").innerHTML = `<p class="small">✓ Añadidos. Revisa su posición en el 3D.</p>`; }
+        catch (err) { notify("No se pudo añadir: " + err.message, { type: "error" }); $("#photoAdd").disabled = false; }
+      };
+      tell(`${r.items.length} objetos reconocidos`);
+    } catch (err) {
+      $("#photoOut").innerHTML = `<p class="error" role="alert">${esc(err.message)}</p>`;
+    } finally { e.target.disabled = false; e.target.removeAttribute("aria-busy"); }
+  };
 }
 
 /* Los dispositivos de «Mi setup» (encuesta) como objetos del escritorio */
@@ -726,7 +803,7 @@ function browseRow(r) {
   const p = r.product, c = r.compat, price = r.pricing.final_price ?? p.ref_price;
   const cls = !c ? "" : c.score >= 85 ? "good" : c.score >= 60 ? "warn" : "bad";
   const tag = r.owned ? `<span class="badge">✔ Ya lo tienes</span>` : r.recommended ? `<span class="badge b-rec">⭐ Recomendado</span>` : "";
-  return `<li class="br-row" data-name="${esc((p.name + " " + (p.notes || "")).toLowerCase())}" data-compat="${c ? c.score : 80}"
+  return `<li class="br-row" data-id="${esc(p.id)}" data-name="${esc((p.name + " " + (p.notes || "")).toLowerCase())}" data-compat="${c ? c.score : 80}"
       data-price="${price}" data-quality="${r.quality || 50}">
     <details><summary>
       <span class="br-name">${p.icon} ${esc(p.name)} ${tag}</span>
@@ -737,8 +814,51 @@ function browseRow(r) {
         ${r.pricing.final_price == null ? `<p class="small muted">Precio orientativo, sin comprobar hoy.</p>` : ""}
         <div class="actions" style="justify-content:flex-start">
           ${r.placeable && !r.owned ? `<button class="ghost small" data-place="${esc(p.id)}">🪑 Añadir a mi escritorio</button>` : ""}
-          ${productActions(p, p.name)}</div>${linksRow(r.links)}
+          ${productActions(p, p.name)}${fbButtons(p.id)}</div>${linksRow(r.links)}
+        <div class="hist" data-hist="${esc(p.id)}"></div>
         <div class="related" data-related="${esc(p.id)}"></div></div></details></li>`;
+}
+
+/* --- v1.0: aprender de ti (👍/🙈) y gráfica de precio al abrir un producto */
+const fbState = () => (state.fb ||= { like: new Set(), hide: new Set() });
+async function loadFeedback() {
+  try { const f = await api("/api/feedback"); state.fb = { like: new Set(f.like), hide: new Set(f.hide) }; } catch { fbState(); }
+}
+function fbButtons(id) {
+  const f = fbState(), like = f.like.has(id), hide = f.hide.has(id);
+  return `<span class="fb" role="group" aria-label="Tu opinión">
+    <button type="button" class="ghost small fb-btn" data-fb="${esc(id)}" data-act="like" aria-pressed="${like}" title="Me gusta: aparecerá antes y en los packs">👍 Me gusta</button>
+    <button type="button" class="ghost small fb-btn" data-fb="${esc(id)}" data-act="hide" aria-pressed="${hide}" title="No me interesa: se oculta de la búsqueda y de los packs">🙈 No me interesa</button></span>`;
+}
+function bindFeedback(root, onChange) {
+  root.querySelectorAll("[data-fb]").forEach((b) => b.onclick = async () => {
+    const id = b.dataset.fb, act = b.getAttribute("aria-pressed") === "true" ? "clear" : b.dataset.act;
+    try {
+      const f = await api(`/api/feedback/${encodeURIComponent(id)}`, { method: "POST", body: { action: act } });
+      state.fb = { like: new Set(f.like), hide: new Set(f.hide) };
+      document.querySelectorAll(`[data-fb="${CSS.escape(id)}"]`).forEach((x) =>
+        x.setAttribute("aria-pressed", String(state.fb[x.dataset.act].has(id))));
+      notify(act === "like" ? "👍 Anotado: lo tendré en cuenta" : act === "hide" ? "🙈 Oculto de la búsqueda y los packs" : "Opinión quitada");
+      onChange?.(id, act);
+    } catch (e) { notify("No se pudo guardar: " + e.message, { type: "error" }); }
+  });
+}
+async function loadHist(box, id) {
+  box.innerHTML = `<p class="small muted">Cargando historial de precio…</p>`;
+  try {
+    const h = await api(`/api/history/${encodeURIComponent(id)}`);
+    const t = state.settings?.targets?.[id];
+    box.innerHTML = `<h4 class="small">📈 Precio últimos 90 días</h4>${typeof sparkline === "function" ? sparkline(h, { target: t ?? null }) : ""}`;
+  } catch { box.innerHTML = ""; }
+}
+/** Al abrir una fila: relacionados + gráfica (una sola vez). */
+function bindRowOpen(root) {
+  root.querySelectorAll(".br-row details").forEach((d) => d.addEventListener("toggle", () => {
+    if (!d.open) return;
+    const box = d.querySelector("[data-related]"), hb = d.querySelector("[data-hist]");
+    if (box && !box.dataset.done) { box.dataset.done = "1"; loadRelated(box, box.dataset.related); }
+    if (hb && !hb.dataset.done) { hb.dataset.done = "1"; loadHist(hb, hb.dataset.hist); }
+  }));
 }
 
 function relatedHtml(groups) {
@@ -766,7 +886,7 @@ function bindFindLinks(root) {
 function finderCard(i) {
   const c = i.compat, cls = !c ? "" : c.score >= 85 ? "good" : c.score >= 60 ? "warn" : "bad";
   return `<li class="br-row"><details><summary>
-      <span class="br-name">${i.icon} ${esc(i.name)} <span class="small muted">${esc(i.kind_label)}</span>
+      <span class="br-name">${i.icon} ${esc(i.name)} <span class="small muted">${esc(i.kind_label)}</span>${i.feedback === "hide" ? ` <span class="badge">🙈 oculto</span>` : ""}
         ${i.why.map((w) => `<span class="badge">✓ ${esc(w)}</span>`).join("")}</span>
       <span class="br-meta">${c ? `<span class="compat-score ${cls}">${c.score}/100</span>` : ""}
         ${i.quality ? `<span class="small muted">Q ${i.quality}</span>` : ""}<b>${i.price_checked ? "" : "≈ "}${eur(i.price)}</b></span></summary>
@@ -775,29 +895,36 @@ function finderCard(i) {
       <div class="actions" style="justify-content:flex-start">
         ${i.is_monitor ? `<button type="button" class="ghost small" data-go="monitors">🖥️ Ver en Monitores</button>` :
           `${i.placeable ? `<button type="button" class="ghost small" data-place="${esc(i.id)}">🪑 Añadir a mi escritorio</button>` : ""}
-           <button type="button" class="primary small" data-live="${esc(i.id)}">🔎 Buscar precio ahora</button>`}</div>
+           <button type="button" class="primary small" data-live="${esc(i.id)}">🔎 Buscar precio ahora</button>`}${fbButtons(i.id)}</div>
       <div data-live-out="${esc(i.id)}"></div>
+      <div class="hist" data-hist="${esc(i.id)}"></div>
       ${i.is_monitor ? "" : `<div class="related" data-related="${esc(i.id)}"></div>`}</div></details></li>`;
 }
 
 function bindFinder() {
   const form = $("#finder"), q = $("#fq"), out = $("#fqOut");
-  let timer, seq = 0;
+  let timer, seq = 0, showHidden = false;
   const run = async () => {
     const text = q.value.trim(), my = ++seq;
     if (!text) { out.innerHTML = ""; return; }
     try {
-      const r = await api(`/api/find?q=${encodeURIComponent(text)}`);
+      const r = await api(`/api/find?q=${encodeURIComponent(text)}&show_hidden=${showHidden}`);
       if (my !== seq) return;
       out.innerHTML = `<p class="small finder-understood">He entendido: ${r.understood.length ? r.understood.map((u) => `<span class="chip">${esc(u)}</span>`).join(" ") : "—"}
           · <b>${r.count}</b> resultado${r.count === 1 ? "" : "s"}</p>
         ${r.relaxed ? `<div class="notice">ℹ️ Nada cumple todo a la vez: te enseño lo más parecido (alguno se pasa un poco de precio o le falta un rasgo).</div>` : ""}
         ${r.items.length ? `<ul class="br-list">${r.items.map(finderCard).join("")}</ul>` : `<p class="muted">No he encontrado nada. Prueba con otra palabra (p. ej. «teclado», «cascos», «hub»).</p>`}
-        ${r.related?.length ? `<div class="finder-related"><h3>🧩 Relacionado con «${esc(r.items[0].name)}»</h3>${relatedHtml(r.related)}</div>` : ""}`;
-      out.querySelectorAll(".br-row details").forEach((d) => d.addEventListener("toggle", () => {
-        const box = d.querySelector("[data-related]");
-        if (d.open && box && !box.dataset.done) { box.dataset.done = "1"; loadRelated(box, box.dataset.related); }
-      }));
+        ${r.hidden || showHidden ? `<p class="small muted">🙈 ${showHidden ? "Mostrando también lo que ocultaste." : `${r.hidden} producto${r.hidden > 1 ? "s" : ""} oculto${r.hidden > 1 ? "s" : ""} por tus gustos.`}
+            <button type="button" class="ghost small" id="fqHidden">${showHidden ? "Volver a ocultarlos" : "Mostrarlos"}</button></p>` : ""}
+        ${r.related?.length ? `<div class="finder-related"><h3>🧩 Relacionado con «${esc(r.items[0].name)}»</h3>${relatedHtml(r.related)}</div>` : ""}
+        ${r.seen?.length ? `<div class="finder-seen"><h3>🏬 Visto en tiendas</h3>
+          <p class="small muted">Anuncios reales que FindGnga leyó al buscar precios (sin tiendas sospechosas). El precio es el de ese día: compruébalo antes de comprar.</p>
+          <ul class="seen-list">${r.seen.map((e) => `<li><a href="${esc(e.url || "#")}" target="_blank" rel="noopener">${esc(e.title)}</a>
+            <span class="seen-meta"><b>${eur(e.price)}</b> <span class="small">${esc(e.store || "")}</span>
+            <span class="small muted">${e.seen_at ? new Date(e.seen_at).toLocaleDateString("es-ES", { day: "numeric", month: "short" }) : ""}</span></span></li>`).join("")}</ul></div>` : ""}`;
+      bindRowOpen(out);
+      bindFeedback(out, () => {});
+      $("#fqHidden") && ($("#fqHidden").onclick = () => { showHidden = !showHidden; run(); });
       bindFindLinks(out);
       bindResultActions(out, run);
       out.querySelectorAll("[data-place]").forEach((b) => b.onclick = () => document.querySelector(`#accOut [data-place="${CSS.escape(b.dataset.place)}"]`)?.click());
@@ -823,6 +950,7 @@ function browseSection(groups) {
       <label>Ordenar <select id="brSort"><option value="compat">Más compatible</option><option value="price">Más barato</option>
         <option value="quality">Mejor calidad</option><option value="value">Calidad/precio</option></select></label>
       <label><input type="checkbox" id="brFit" checked> Solo compatibles</label>
+      <label><input type="checkbox" id="brHid"> Mostrar ocultos 🙈</label>
       <button class="ghost small" id="brLive">🔎 Buscar precio de los visibles</button>
     </div>
     <p class="small muted" id="brCount" aria-live="polite"></p>
@@ -838,7 +966,7 @@ function bindBrowse(root, groups, reload) {
   const tabs = [...sec.querySelectorAll(".br-tabs [role=tab]")];
   const apply = () => {
     const q = sec.querySelector("#brQ").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const fit = sec.querySelector("#brFit").checked, sort = sec.querySelector("#brSort").value;
+    const fit = sec.querySelector("#brFit").checked, sort = sec.querySelector("#brSort").value, showHid = sec.querySelector("#brHid").checked;
     let shown = 0;
     sec.querySelectorAll(".br-group").forEach((g) => {
       const on = kind === "all" || g.dataset.kind === kind;
@@ -848,7 +976,8 @@ function bindBrowse(root, groups, reload) {
       rows.sort((a, b) => key(a) - key(b)).forEach((li) => ul.appendChild(li));
       let n = 0;
       rows.forEach((li) => {
-        const vis = on && (!fit || +li.dataset.compat >= 60) && q.every((w) => li.dataset.name.includes(w));
+        const hid = !showHid && fbState().hide.has(li.dataset.id);
+        const vis = on && !hid && (!fit || +li.dataset.compat >= 60) && q.every((w) => li.dataset.name.includes(w));
         li.hidden = !vis; if (vis) n++;
       });
       g.hidden = !on || !n; shown += n;
@@ -868,11 +997,10 @@ function bindBrowse(root, groups, reload) {
       if (e.key === "End") { e.preventDefault(); select(tabs[tabs.length - 1], true); }
     };
   });
-  sec.querySelectorAll(".br-row details").forEach((d) => d.addEventListener("toggle", () => {
-    const box = d.querySelector("[data-related]");
-    if (d.open && box && !box.dataset.done) { box.dataset.done = "1"; loadRelated(box, box.dataset.related); }
-  }));
+  bindRowOpen(sec);
+  bindFeedback(sec, () => apply());
   sec.querySelector("#brQ").oninput = apply;
+  sec.querySelector("#brHid").onchange = apply;
   sec.querySelector("#brSort").onchange = apply;
   sec.querySelector("#brFit").onchange = apply;
   sec.querySelector("#brLive").onclick = (e) => {
@@ -883,6 +1011,46 @@ function bindBrowse(root, groups, reload) {
     runLiveAll(uniq, root, reload, e.target);
   };
   select(tabs[0]);
+}
+
+function packCard(p) {
+  const ids = p.items.map((o) => o.id);
+  return `<article class="pack-card" aria-labelledby="pk-${p.id}">
+    <h3 id="pk-${p.id}">${esc(p.title)}</h3><p class="small muted">${esc(p.desc)}</p>
+    <ul class="pack-items">${p.items.map((o) => `<li><span>${o.icon} ${esc(o.name)}<br><span class="small muted">${esc(o.kind_label)}${o.compat != null ? ` · compat. ${o.compat}/100` : ""}${o.quality ? ` · Q ${o.quality}` : ""}${o.liked ? " · 👍" : ""}</span></span>
+      <b>${o.estimated ? "≈ " : ""}${eur(o.price)}</b></li>`).join("")}</ul>
+    <div class="pack-total"><span>Total${p.estimated ? " (orientativo)" : ""}</span><b class="big-num">${eur(p.total)}</b></div>
+    <p class="small muted">Te sobran ${eur(p.left)}.</p>
+    <div class="actions" style="justify-content:flex-start">
+      <button type="button" class="primary small" data-pack-live='${esc(JSON.stringify(ids))}'>🔎 Precio real de todo</button>
+      <button type="button" class="ghost small" data-pack-find="${esc(p.items[0]?.name || "")}">Ver detalles</button></div>
+  </article>`;
+}
+
+function bindPacks() {
+  const form = $("#packForm"), out = $("#pkOut");
+  let goalsDone = false;
+  const run = async () => {
+    const budget = +$("#pkB").value, goal = $("#pkG").value;
+    if (!(budget >= 10)) { out.innerHTML = `<p class="error">Escribe un presupuesto de al menos 10 €.</p>`; $("#pkB").focus(); return; }
+    state.packBudget = budget;
+    out.innerHTML = skeleton("cards", { n: 3, label: "Combinando productos…" });
+    try {
+      const r = await api(`/api/bundle?budget=${budget}&goal=${encodeURIComponent(goal)}`);
+      if (!goalsDone) {
+        $("#pkG").innerHTML = Object.entries(r.goals).map(([k, v]) => `<option value="${k}" ${k === goal ? "selected" : ""}>${esc(v)}</option>`).join("");
+        goalsDone = true;
+      }
+      out.innerHTML = (r.note ? `<p class="small muted" role="note">ℹ️ ${esc(r.note)}</p>` : "") + (r.packs.length ? `<div class="pack-grid">${r.packs.map(packCard).join("")}</div>`
+        : `<p class="muted">Con ${eur(budget)} no llega para nada compatible${r.cheapest ? `: lo más barato cuesta unos ${eur(r.cheapest)}` : ""}.</p>`);
+      out.querySelectorAll("[data-pack-live]").forEach((b) => b.onclick = () => runLiveAll(JSON.parse(b.dataset.packLive), out, run, b));
+      out.querySelectorAll("[data-pack-find]").forEach((b) => b.onclick = () => { $("#fq").value = b.dataset.packFind; $("#finder").requestSubmit(); $("#fq").scrollIntoView({ block: "start" }); });
+      announce(`${r.packs.length} packs para ${eur(budget)}`);
+    } catch (e) { out.innerHTML = `<p class="error" role="alert">${esc(e.message)}</p>`; }
+  };
+  form.onsubmit = (e) => { e.preventDefault(); run(); };
+  $("#pkG").onchange = run;
+  run();
 }
 
 async function viewAccessories() {
@@ -900,10 +1068,23 @@ async function viewAccessories() {
           .map((x) => `<button type="button" class="chip" data-ex="${x}">${x}</button>`).join("")}</div>
       <div id="fqOut" aria-live="polite"></div>
     </form>
+    <section class="packs" aria-labelledby="pkTitle">
+      <h2 id="pkTitle">💼 Packs con tu presupuesto</h2>
+      <p class="muted small">Dime cuánto quieres gastar y para qué: elijo la mejor combinación (un producto por tipo) que funciona con tu escritorio.
+        Los precios sin comprobar hoy son <b>orientativos</b>.</p>
+      <form class="pack-form" id="packForm">
+        <label>Presupuesto <span class="pack-eur"><input type="number" id="pkB" min="10" max="20000" step="10" value="${state.packBudget || 200}" inputmode="numeric" required> €</span></label>
+        <label>Para <select id="pkG"><option value="auto">Lo que más le falta a tu escritorio</option></select></label>
+        <button class="primary" type="submit">Calcular packs</button>
+      </form>
+      <div id="pkOut" aria-live="polite"></div>
+    </section>
     ${keyBanner()}
     <div id="accOut">${typeof skeleton === "function" ? skeleton("cards", { n: 3, label: "Calculando accesorios compatibles…" }) : `<p class="muted">Calculando…</p>`}</div>`;
   bindResultActions(app, () => {});
+  await loadFeedback();
   bindFinder();
+  bindPacks();
   async function load() {
     const out = $("#accOut");
     try {

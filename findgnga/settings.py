@@ -18,6 +18,8 @@ DEFAULTS: dict[str, Any] = {
     "serpapi_cache_hours": 12,  # una búsqueda igual en ese plazo no gasta consulta (con «Buscar ahora»: 1 h)
     "include_used": False,
     "targets": {},  # product_id -> precio objetivo (alerta)
+    "alerts_auto_hours": 12,  # cada cuántas horas se comprueban solas las alertas con la app abierta (0 = nunca)
+    "anthropic_key": "",  # opcional: reconocer los dispositivos de una foto del escritorio (Claude, visión)
 }
 
 
@@ -26,6 +28,8 @@ def get() -> dict[str, Any]:
     out = {**DEFAULTS, **data, "providers": {**DEFAULTS["providers"], **data.get("providers", {})}}
     if not out["serpapi_key"] and os.environ.get("SERPAPI_KEY"):
         out["serpapi_key"] = os.environ["SERPAPI_KEY"]
+    if not out["anthropic_key"] and os.environ.get("ANTHROPIC_API_KEY"):
+        out["anthropic_key"] = os.environ["ANTHROPIC_API_KEY"]
     return out
 
 
@@ -38,5 +42,7 @@ def update(changes: dict[str, Any]) -> dict[str, Any]:
 
 def public(s: dict[str, Any]) -> dict[str, Any]:
     key = s.get("serpapi_key") or ""
+    ak = s.get("anthropic_key") or ""
     return {**s, "serpapi_key": "", "serpapi_key_set": bool(key),
-            "serpapi_key_hint": ("…" + key[-4:]) if len(key) > 8 else ""}
+            "serpapi_key_hint": ("…" + key[-4:]) if len(key) > 8 else "",
+            "anthropic_key": "", "anthropic_key_set": bool(ak), "anthropic_key_hint": ("…" + ak[-4:]) if len(ak) > 8 else ""}
