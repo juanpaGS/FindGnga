@@ -737,7 +737,76 @@ function browseRow(r) {
         ${r.pricing.final_price == null ? `<p class="small muted">Precio orientativo, sin comprobar hoy.</p>` : ""}
         <div class="actions" style="justify-content:flex-start">
           ${r.placeable && !r.owned ? `<button class="ghost small" data-place="${esc(p.id)}">🪑 Añadir a mi escritorio</button>` : ""}
-          ${productActions(p, p.name)}</div>${linksRow(r.links)}</div></details></li>`;
+          ${productActions(p, p.name)}</div>${linksRow(r.links)}
+        <div class="related" data-related="${esc(p.id)}"></div></div></details></li>`;
+}
+
+function relatedHtml(groups) {
+  if (!groups?.length) return "";
+  return groups.map((g) => `<div class="rel-group"><h4>${g.icon} ${esc(g.title)}</h4><ul class="rel-list">
+    ${g.items.map((i) => `<li><button type="button" class="rel-item" data-find="${esc(i.name)}" title="Ver «${esc(i.name)}»">
+      <span>${i.icon} ${esc(i.name)}</span><span class="small muted">${esc(i.why)}</span>
+      <span class="rel-meta">${i.compat != null ? `<span class="compat-score ${i.compat >= 85 ? "good" : "warn"}">${i.compat}/100</span>` : ""}
+      <b>≈ ${eur(i.price)}</b></span></button></li>`).join("")}</ul></div>`).join("");
+}
+
+async function loadRelated(box, id) {
+  box.innerHTML = `<p class="small muted">Buscando alternativas y complementos…</p>`;
+  try { const r = await api(`/api/related/${encodeURIComponent(id)}`); box.innerHTML = relatedHtml(r.groups) || ""; bindFindLinks(box); }
+  catch { box.innerHTML = ""; }
+}
+
+function bindFindLinks(root) {
+  root.querySelectorAll("[data-find]").forEach((b) => b.onclick = () => {
+    const q = $("#fq"); if (!q) return;
+    q.value = b.dataset.find; $("#finder").requestSubmit(); q.scrollIntoView({ behavior: FG?.reducedMotion?.() ? "auto" : "smooth", block: "start" });
+  });
+}
+
+function finderCard(i) {
+  const c = i.compat, cls = !c ? "" : c.score >= 85 ? "good" : c.score >= 60 ? "warn" : "bad";
+  return `<li class="br-row"><details><summary>
+      <span class="br-name">${i.icon} ${esc(i.name)} <span class="small muted">${esc(i.kind_label)}</span>
+        ${i.why.map((w) => `<span class="badge">✓ ${esc(w)}</span>`).join("")}</span>
+      <span class="br-meta">${c ? `<span class="compat-score ${cls}">${c.score}/100</span>` : ""}
+        ${i.quality ? `<span class="small muted">Q ${i.quality}</span>` : ""}<b>${i.price_checked ? "" : "≈ "}${eur(i.price)}</b></span></summary>
+    <div class="br-body"><p class="small">${esc(i.notes)}</p>${compatBlock(c)}
+      ${i.price_checked ? "" : `<p class="small muted">Precio orientativo, sin comprobar hoy.</p>`}
+      <div class="actions" style="justify-content:flex-start">
+        ${i.is_monitor ? `<button type="button" class="ghost small" data-go="monitors">🖥️ Ver en Monitores</button>` :
+          `${i.placeable ? `<button type="button" class="ghost small" data-place="${esc(i.id)}">🪑 Añadir a mi escritorio</button>` : ""}
+           <button type="button" class="primary small" data-live="${esc(i.id)}">🔎 Buscar precio ahora</button>`}</div>
+      <div data-live-out="${esc(i.id)}"></div>
+      ${i.is_monitor ? "" : `<div class="related" data-related="${esc(i.id)}"></div>`}</div></details></li>`;
+}
+
+function bindFinder() {
+  const form = $("#finder"), q = $("#fq"), out = $("#fqOut");
+  let timer, seq = 0;
+  const run = async () => {
+    const text = q.value.trim(), my = ++seq;
+    if (!text) { out.innerHTML = ""; return; }
+    try {
+      const r = await api(`/api/find?q=${encodeURIComponent(text)}`);
+      if (my !== seq) return;
+      out.innerHTML = `<p class="small finder-understood">He entendido: ${r.understood.length ? r.understood.map((u) => `<span class="chip">${esc(u)}</span>`).join(" ") : "—"}
+          · <b>${r.count}</b> resultado${r.count === 1 ? "" : "s"}</p>
+        ${r.relaxed ? `<div class="notice">ℹ️ Nada cumple todo a la vez: te enseño lo más parecido (alguno se pasa un poco de precio o le falta un rasgo).</div>` : ""}
+        ${r.items.length ? `<ul class="br-list">${r.items.map(finderCard).join("")}</ul>` : `<p class="muted">No he encontrado nada. Prueba con otra palabra (p. ej. «teclado», «cascos», «hub»).</p>`}
+        ${r.related?.length ? `<div class="finder-related"><h3>🧩 Relacionado con «${esc(r.items[0].name)}»</h3>${relatedHtml(r.related)}</div>` : ""}`;
+      out.querySelectorAll(".br-row details").forEach((d) => d.addEventListener("toggle", () => {
+        const box = d.querySelector("[data-related]");
+        if (d.open && box && !box.dataset.done) { box.dataset.done = "1"; loadRelated(box, box.dataset.related); }
+      }));
+      bindFindLinks(out);
+      bindResultActions(out, run);
+      out.querySelectorAll("[data-place]").forEach((b) => b.onclick = () => document.querySelector(`#accOut [data-place="${CSS.escape(b.dataset.place)}"]`)?.click());
+      if (typeof announce === "function") announce(`${r.count} resultados`);
+    } catch (e) { if (my === seq) out.innerHTML = `<p class="error">Error: ${esc(e.message)}</p>`; }
+  };
+  form.onsubmit = (e) => { e.preventDefault(); clearTimeout(timer); run(); };
+  q.oninput = () => { clearTimeout(timer); timer = setTimeout(run, 280); };
+  form.querySelectorAll("[data-ex]").forEach((b) => b.onclick = () => { q.value = b.dataset.ex; run(); q.focus(); });
 }
 
 function browseSection(groups) {
@@ -799,6 +868,10 @@ function bindBrowse(root, groups, reload) {
       if (e.key === "End") { e.preventDefault(); select(tabs[tabs.length - 1], true); }
     };
   });
+  sec.querySelectorAll(".br-row details").forEach((d) => d.addEventListener("toggle", () => {
+    const box = d.querySelector("[data-related]");
+    if (d.open && box && !box.dataset.done) { box.dataset.done = "1"; loadRelated(box, box.dataset.related); }
+  }));
   sec.querySelector("#brQ").oninput = apply;
   sec.querySelector("#brSort").onchange = apply;
   sec.querySelector("#brFit").onchange = apply;
@@ -817,9 +890,20 @@ async function viewAccessories() {
     <p class="muted">Según lo que tienes en <a href="#desk" data-go="desk">🪑 Mi escritorio</a>: lo que te falta (elegido para que funcione con
       todos tus dispositivos), mejoras que cuestan menos de lo que pagaste, cómo conectarlo todo y monitores que caben.
       La calidad es una puntuación <b>orientativa</b> y los precios sin buscar también: pulsa 🔎 para ver el precio real de hoy.</p>
+    <form class="finder" id="finder" role="search" aria-label="Buscar productos">
+      <label for="fq" class="finder-label">🔎 ¿Qué buscas?</label>
+      <div class="finder-row"><input id="fq" type="search" autocomplete="off" maxlength="160"
+        placeholder="Ej.: ratón bluetooth para mac menos de 60 €" aria-describedby="fqHelp">
+        <button class="primary" type="submit">Buscar</button></div>
+      <div class="chips finder-ex" id="fqHelp">Prueba:
+        ${["cascos ps5 inalámbricos", "algo para videollamadas", "teclado mecánico", "monitor 4k 144hz", "ergonomía", "mesa ordenada"]
+          .map((x) => `<button type="button" class="chip" data-ex="${x}">${x}</button>`).join("")}</div>
+      <div id="fqOut" aria-live="polite"></div>
+    </form>
     ${keyBanner()}
     <div id="accOut">${typeof skeleton === "function" ? skeleton("cards", { n: 3, label: "Calculando accesorios compatibles…" }) : `<p class="muted">Calculando…</p>`}</div>`;
   bindResultActions(app, () => {});
+  bindFinder();
   async function load() {
     const out = $("#accOut");
     try {

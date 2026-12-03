@@ -15,7 +15,7 @@ from . import backup as backup_mod
 from . import doctor as doctor_mod
 from . import predict as predict_mod
 from . import desk as desk_mod
-from . import search, shopcheck, storage
+from . import finder, search, shopcheck, storage
 from . import settings as settings_mod
 from .pricing import deals, live
 from .providers import engine, serpapi
@@ -421,6 +421,18 @@ def identify_item(req: IdentifyIn) -> dict[str, Any]:
 def suggest_items(type: Literal[desk_mod.ITEM_TYPES], q: str = Query("", max_length=120)) -> dict[str, Any]:  # type: ignore[valid-type]
     """Autocompletado: modelos del catálogo que encajan con lo escrito (y una ficha deducida si no está)."""
     return {"items": desk_mod.suggest(type, q)}
+
+
+@app.get("/api/find")
+def api_find(q: str = Query("", max_length=160)) -> dict[str, Any]:
+    """Buscador del catálogo en lenguaje natural (local, sin gastar consultas)."""
+    return finder.find(q)
+
+
+@app.get("/api/related/{product_id}")
+def api_related(product_id: str) -> dict[str, Any]:
+    """Alternativas y productos que combinan con uno del catálogo."""
+    return finder.related(product_id)
 
 
 @app.get("/api/accessories")

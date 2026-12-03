@@ -668,3 +668,22 @@ details.style-panel > summary { font-size: 15px; font-weight: 600; color: var(--
 .br-meta { display: flex; gap: .6rem; align-items: center; white-space: nowrap; }
 .br-body { padding: .4rem .8rem .8rem; }
 @media (max-width: 600px) { .br-row summary { flex-direction: column; align-items: flex-start; } }
+
+/* ---------- Buscador propio y relacionados (v0.9) ---------- */
+.finder { margin: 1rem 0 1.4rem; padding: 1rem; border-radius: 16px; background: var(--card, rgba(127,127,127,.08));
+  border: 1px solid var(--line, rgba(127,127,127,.18)); }
+.finder-label { font-weight: 600; display: block; margin-bottom: .4rem; }
+.finder-row { display: flex; gap: .5rem; }
+.finder-row input { flex: 1; min-height: 44px; font-size: 1rem; }
+.finder-ex { margin-top: .5rem; align-items: center; font-size: .85rem; }
+.finder-ex .chip { cursor: pointer; }
+.finder-understood .chip { font-size: .8rem; padding: .1rem .5rem; }
+#fqOut .br-list { margin-top: .5rem; }
+.finder-related, .related { margin-top: .8rem; }
+.rel-group h4 { margin: .6rem 0 .3rem; font-size: .95rem; }
+.rel-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .3rem; }
+.rel-item { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: .1rem .8rem; text-align: left; padding: .45rem .7rem;
+  border-radius: 10px; border: 1px solid var(--line, rgba(127,127,127,.18)); background: transparent; color: inherit; cursor: pointer; min-height: 44px; }
+.rel-item > .small { grid-column: 1; }
+.rel-item .rel-meta { grid-row: 1 / span 2; grid-column: 2; display: flex; gap: .5rem; align-items: center; }
+.rel-item:hover, .rel-item:focus-visible { border-color: var(--accent, #4b7bec); outline: none; }
