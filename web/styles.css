@@ -810,3 +810,91 @@ html:root[data-look="oled"] {
 .demo-banner { margin: 8px auto 0; max-width: min(1200px, calc(100% - 24px)); padding: 8px 14px; border-radius: 12px;
   background: var(--warn-soft); border: 1px solid var(--warn); color: var(--text);
   font-size: .92rem; text-align: center; }
+
+/* ================================================================ v1.1 · Fotos de producto (cargadas desde la tienda)
+   Placa clara redondeada detrás de cada foto (las fotos de tienda tienen fondo blanco), tamaño fijo para que
+   nada salte al cargar, fundido al aparecer e ilustración propia si no hay foto o el enlace falla. */
+.pimg { position: relative; margin: 0; flex: none; display: grid; place-items: center; overflow: hidden;
+  aspect-ratio: 1; border-radius: 14px; background: #f7f7f5; border: 1px solid rgba(0,0,0,.06);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 1px 2px rgba(0,0,0,.06); isolation: isolate; }
+.pimg img { width: 100%; height: 100%; object-fit: contain; padding: 9%; box-sizing: border-box; grid-area: 1 / 1;
+  opacity: 0; transform: scale(.96); transition: opacity var(--dur-slow, 320ms) var(--ease-standard, ease), transform var(--dur-slow, 320ms) var(--ease-standard, ease);
+  mix-blend-mode: multiply; user-select: none; }
+.pimg.loaded img { opacity: 1; transform: none; }
+.pimg-fallback { grid-area: 1 / 1; width: 46%; color: #b9b4aa; transition: opacity var(--dur-base, 200ms); }
+.pimg.loaded .pimg-fallback { opacity: 0; }
+.pimg-fallback svg, .pimg-illus { width: 100%; height: auto; display: block; }
+.pimg.is-illus { background: linear-gradient(145deg, var(--accent-soft), color-mix(in srgb, var(--accent-soft) 40%, var(--surface, #fff)));
+  border-color: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent-ink); }
+.pimg.is-illus > .pimg-illus, .pimg.is-illus > .pimg-fallback { width: 52%; color: var(--accent-ink); opacity: .9; }
+.pimg figcaption { position: absolute; left: 6px; right: 6px; bottom: 5px; font-size: 10.5px; line-height: 1.2; color: #57534e;
+  background: rgba(255,255,255,.86); border-radius: 6px; padding: 1px 5px; width: fit-content; max-width: calc(100% - 12px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pimg-sm { width: 44px; border-radius: 10px; }
+.pimg-md { width: 112px; }
+.pimg-lg { width: min(220px, 42vw); border-radius: 18px; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pimg:not(.is-illus) { border-color: rgba(255,255,255,.1); box-shadow: 0 2px 10px rgba(0,0,0,.35); } }
+:root[data-theme="dark"] .pimg:not(.is-illus) { border-color: rgba(255,255,255,.1); box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+
+.acc-main { display: flex; gap: 14px; align-items: flex-start; flex: 1 1 320px; min-width: 0; }
+.acc-media { display: grid; gap: 6px; justify-items: center; }
+.acc-text { flex: 1; min-width: 0; }
+@media (max-width: 520px) { .acc-main { flex-direction: column; } .pimg-md { width: 96px; } }
+.br-row summary { display: flex; align-items: center; gap: 10px; }
+.br-row summary .br-name { flex: 1; min-width: 0; }
+.br-hero { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 8px; }
+.br-hero > div { flex: 1; min-width: 0; }
+@media (max-width: 560px) { .br-hero { flex-direction: column; } }
+details[open] > summary .pimg-sm { opacity: .35; transition: opacity var(--dur-base, 200ms); }
+.rating { font-size: 12.5px; font-weight: 600; color: var(--text); white-space: nowrap; }
+.rating [aria-hidden] { color: color-mix(in srgb, #b7791f 80%, var(--text)); }
+.badge.b-new { background: linear-gradient(135deg, var(--accent-soft), var(--info-soft, #e8f0ff)); color: var(--accent-ink); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
+.compat-score.unknown { background: var(--surface-2, #eee); color: var(--muted); }
+.disc-info { border-left: 3px solid var(--accent); padding-left: 8px; }
+.disc-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; margin: 6px 0 10px;
+  padding: 10px 12px; border-radius: 14px; background: linear-gradient(120deg, var(--accent-soft), transparent 70%); border: 1px solid var(--border); }
+.rel-item .pimg-sm { width: 36px; }
+.alert-name { display: inline-flex; align-items: center; gap: 8px; }
+.alert-name .pimg-sm { width: 40px; }
+.pack-collage { display: grid; gap: 6px; margin-bottom: 10px; grid-template-columns: repeat(4, 1fr); }
+.pack-collage.n2 { grid-template-columns: repeat(2, 1fr); } .pack-collage.n3 { grid-template-columns: repeat(3, 1fr); }
+.pack-collage.n1 { grid-template-columns: 1fr; }
+.pack-collage .pimg-sm { width: 100%; border-radius: 12px; }
+.pack-collage.n1 .pimg-sm { width: 96px; }
+
+/* ================================================================ v1.1 · Animaciones «Llamativo» (motion.js + GSAP) */
+/* El precio cae: el orientativo tachado con una línea que se dibuja */
+.price .was { display: inline-block; position: relative; color: var(--muted); font-size: .95rem; text-decoration: none; --strike: 1; }
+.price .was::after { content: ""; position: absolute; left: -2px; right: -2px; top: 52%; height: 2px; border-radius: 2px;
+  background: var(--bad); transform: scaleX(var(--strike)); transform-origin: left; }
+.result.deal-flash { animation: deal-glow 1.4s var(--ease-decel, ease-out) 1; }
+.result.deal-hit-static, .result.deal-flash { box-shadow: 0 0 0 2px var(--good), 0 10px 40px color-mix(in srgb, var(--good) 25%, transparent); }
+.deal-flash .price .final, .deal-hit-static .price .final { color: var(--good); }
+@keyframes deal-glow { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--good) 70%, transparent); }
+  35% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--good) 0%, transparent), 0 10px 40px color-mix(in srgb, var(--good) 35%, transparent); } }
+.spark-dot { position: fixed; z-index: 60; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, #fff 0 20%, var(--good) 40%, transparent 70%); }
+/* Vuela a tu mesa */
+.fly-ghost { position: fixed; z-index: 70; pointer-events: none; margin: 0; transform-origin: center; will-change: transform; }
+#tabs a.tab-catch { box-shadow: 0 0 0 2px var(--good); border-radius: 99px; }
+/* Cristal con reflejo en la tarjeta destacada */
+.result.tilt { transform-style: preserve-3d; will-change: transform; position: relative; }
+.result.tilt::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 1;
+  background: radial-gradient(420px circle at var(--gx, 50%) var(--gy, 0%), rgba(255,255,255,.28), transparent 45%);
+  opacity: 0; transition: opacity var(--dur-slow, 320ms) var(--ease-standard, ease); mix-blend-mode: soft-light; }
+.result.tilt:hover::before { opacity: 1; }
+.magnetic { will-change: transform; }
+@media (prefers-reduced-motion: reduce) {
+  .pimg img { transition: none; transform: none; } .result.deal-flash { animation: none; } .result.tilt::before { display: none; }
+}
+.rel-item:has(.pimg) { grid-template-columns: auto 1fr auto; }
+.rel-item:has(.pimg) > .pimg { grid-row: 1 / span 2; grid-column: 1; }
+.rel-item:has(.pimg) > span:not(.small):not(.rel-meta) { grid-column: 2; }
+.rel-item:has(.pimg) > .small { grid-column: 2; }
+.rel-item:has(.pimg) .rel-meta { grid-column: 3; }
+@media (max-width: 600px) { .br-row summary:has(> .pimg) { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .br-row summary:has(> .pimg) .br-meta { flex-basis: 100%; padding-left: 54px; } }
+
+/* v1.1 Ajustes: claves de AliExpress */
+.key-grid { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; margin-top: 8px; }
+@media (max-width: 640px) { .key-grid { grid-template-columns: 1fr; } }

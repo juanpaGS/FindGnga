@@ -781,8 +781,11 @@ function accessoryCard(r) {
   const forNames = (r.for || []).map((id) => state.deskItems?.find((i) => i.id === id)?.model).filter(Boolean);
   const badges = [...(r.badges || [])];
   if (r.pricing.good_price && !badges.includes("💸 Buen precio ahora")) badges.push("💸 Buen precio ahora");
-  return `<article class="result acc">
-    <div class="result-head"><div>
+  remember(p, r);
+  return `<article class="result acc" data-pid="${esc(p.id)}">
+    <div class="result-head"><div class="acc-main">
+      <div class="acc-media">${FG.prodImg(r.media, p.kind, { size: "md", name: p.name })}${FG.ratingLine(r.media, { short: true })}</div>
+      <div class="acc-text">
       <div>${badges.map((b) => `<span class="badge ${b.startsWith("💸") || b.startsWith("💶") ? "b-cheap" : "b-rec"}">${esc(b)}</span>`).join("")}
         ${r.priority === 1 && !badges.length ? `<span class="badge b-rec">Muy recomendable</span>` : ""}
         ${r.quality ? `<span class="badge">Calidad ${r.quality}/100</span>` : ""}</div>
@@ -790,7 +793,7 @@ function accessoryCard(r) {
       <p>${esc(r.reason)}</p>
       ${forNames.length ? `<div class="small muted">Para: ${forNames.map(esc).join(", ")}</div>` : ""}
       ${compatBlock(r.compat)}
-      <div class="small muted">${esc(p.notes || "")}</div></div>
+      <div class="small muted">${esc(p.notes || "")}</div></div></div>
       ${priceBlock(r.pricing)}</div>
     ${r.placeable ? `<div class="actions" style="justify-content:flex-start"><button class="ghost small" data-place="${esc(p.id)}">🪑 Añadir a mi escritorio</button></div>` : ""}
     <details><summary>🛒 Precios por tienda (${r.pricing.offers.length})</summary>${offersTable(r.pricing)}${linksRow(r.links)}</details>
@@ -799,18 +802,34 @@ function accessoryCard(r) {
 }
 
 /* Explorador: todos los productos de cada tipo, compactos, filtrables y accesibles con teclado. */
+/* Valoración «justa» para ordenar (media bayesiana, igual que el servidor) y popularidad */
+const fairRating = (m) => !m?.rating ? 0 : (m.rating * (m.sales || m.reviews || 0) + 4.2 * 50) / ((m.sales || m.reviews || 0) + 50);
+function remember(p, r) { (state.accProducts ||= {})[p.id] = { ...p, media: r?.media }; }
+function discoveredInfo(p) {
+  const d = p.discovered; if (!d) return "";
+  return `<p class="small disc-info">✨ Descubierto en <b>${esc(d.store_name)}</b>${d.source === "aliexpress" ? " · 🌏 envío desde AliExpress (suele tardar más)" : ""}.
+    ${d.url ? `<a href="${esc(d.url)}" target="_blank" rel="noopener nofollow">Ver el anuncio ↗</a>` : ""}
+    <span class="muted">Sin ficha técnica: la compatibilidad con tu escritorio no está confirmada.</span></p>`;
+}
 function browseRow(r) {
   const p = r.product, c = r.compat, price = r.pricing.final_price ?? p.ref_price;
   const cls = !c ? "" : c.score >= 85 ? "good" : c.score >= 60 ? "warn" : "bad";
-  const tag = r.owned ? `<span class="badge">✔ Ya lo tienes</span>` : r.recommended ? `<span class="badge b-rec">⭐ Recomendado</span>` : "";
+  remember(p, r);
+  const tag = r.owned ? `<span class="badge">✔ Ya lo tienes</span>` : r.recommended ? `<span class="badge b-rec">⭐ Recomendado</span>`
+    : r.discovered ? `<span class="badge b-new">✨ Nuevo</span>` : "";
+  const m = r.media, flip = `f-${p.id}`;
   return `<li class="br-row" data-id="${esc(p.id)}" data-name="${esc((p.name + " " + (p.notes || "")).toLowerCase())}" data-compat="${c ? c.score : 80}"
-      data-price="${price}" data-quality="${r.quality || 50}">
+      data-price="${price}" data-quality="${r.quality || (m?.rating ? Math.round(m.rating * 18) : 50)}" data-rating="${fairRating(m).toFixed(3)}"
+      data-pop="${m?.sales || m?.reviews || 0}" data-disc="${r.discovered ? 1 : 0}">
     <details><summary>
-      <span class="br-name">${p.icon} ${esc(p.name)} ${tag}</span>
-      <span class="br-meta">${c ? `<span class="compat-score ${cls}" title="Compatibilidad con tu escritorio">${c.score}/100</span>` : ""}
+      ${FG.prodImg(m, p.kind, { size: "sm", flip })}
+      <span class="br-name">${esc(p.name)} ${tag}</span>
+      <span class="br-meta">${FG.ratingLine(m, { short: true })}${c ? `<span class="compat-score ${cls}" title="Compatibilidad con tu escritorio">${c.score}/100</span>`
+          : r.compat_unknown ? `<span class="compat-score unknown" title="Producto descubierto: sin ficha técnica para comprobarlo">¿compat.?</span>` : ""}
         ${r.quality ? `<span class="small muted" title="Calidad orientativa">Q ${r.quality}</span>` : ""}
         <b>${r.pricing.final_price != null ? eur(price) : `≈ ${eur(price)}`}</b></span></summary>
-      <div class="br-body"><p class="small">${esc(p.notes || "")}</p>${compatBlock(c)}
+      <div class="br-body"><div class="br-hero">${FG.prodImg(m, p.kind, { size: "lg", name: p.name, flip })}
+        <div><p class="small">${esc(p.notes || "")}</p>${m?.rating ? `<p class="small">${FG.ratingLine(m)}</p>` : ""}${discoveredInfo(p)}</div></div>${compatBlock(c)}
         ${r.pricing.final_price == null ? `<p class="small muted">Precio orientativo, sin comprobar hoy.</p>` : ""}
         <div class="actions" style="justify-content:flex-start">
           ${r.placeable && !r.owned ? `<button class="ghost small" data-place="${esc(p.id)}">🪑 Añadir a mi escritorio</button>` : ""}
@@ -855,6 +874,7 @@ async function loadHist(box, id) {
 function bindRowOpen(root) {
   root.querySelectorAll(".br-row details").forEach((d) => d.addEventListener("toggle", () => {
     if (!d.open) return;
+    FG.fx?.grow(d.querySelector("summary .pimg"), d.querySelector(".br-hero .pimg"));
     const box = d.querySelector("[data-related]"), hb = d.querySelector("[data-hist]");
     if (box && !box.dataset.done) { box.dataset.done = "1"; loadRelated(box, box.dataset.related); }
     if (hb && !hb.dataset.done) { hb.dataset.done = "1"; loadHist(hb, hb.dataset.hist); }
@@ -865,7 +885,7 @@ function relatedHtml(groups) {
   if (!groups?.length) return "";
   return groups.map((g) => `<div class="rel-group"><h4>${g.icon} ${esc(g.title)}</h4><ul class="rel-list">
     ${g.items.map((i) => `<li><button type="button" class="rel-item" data-find="${esc(i.name)}" title="Ver «${esc(i.name)}»">
-      <span>${i.icon} ${esc(i.name)}</span><span class="small muted">${esc(i.why)}</span>
+      ${FG.prodImg(i.media, i.kind || "other", { size: "sm" })}<span>${esc(i.name)}</span><span class="small muted">${esc(i.why)}</span>
       <span class="rel-meta">${i.compat != null ? `<span class="compat-score ${i.compat >= 85 ? "good" : "warn"}">${i.compat}/100</span>` : ""}
       <b>≈ ${eur(i.price)}</b></span></button></li>`).join("")}</ul></div>`).join("");
 }
@@ -884,13 +904,15 @@ function bindFindLinks(root) {
 }
 
 function finderCard(i) {
-  const c = i.compat, cls = !c ? "" : c.score >= 85 ? "good" : c.score >= 60 ? "warn" : "bad";
+  const c = i.compat, cls = !c ? "" : c.score >= 85 ? "good" : c.score >= 60 ? "warn" : "bad", flip = `q-${i.id}`;
   return `<li class="br-row"><details><summary>
-      <span class="br-name">${i.icon} ${esc(i.name)} <span class="small muted">${esc(i.kind_label)}</span>${i.feedback === "hide" ? ` <span class="badge">🙈 oculto</span>` : ""}
+      ${FG.prodImg(i.media, i.is_monitor ? "monitor" : i.kind, { size: "sm", flip })}
+      <span class="br-name">${esc(i.name)} ${i.discovered ? `<span class="badge b-new">✨ Nuevo</span>` : ""}<span class="small muted">${esc(i.kind_label)}</span>${i.feedback === "hide" ? ` <span class="badge">🙈 oculto</span>` : ""}
         ${i.why.map((w) => `<span class="badge">✓ ${esc(w)}</span>`).join("")}</span>
       <span class="br-meta">${c ? `<span class="compat-score ${cls}">${c.score}/100</span>` : ""}
         ${i.quality ? `<span class="small muted">Q ${i.quality}</span>` : ""}<b>${i.price_checked ? "" : "≈ "}${eur(i.price)}</b></span></summary>
-    <div class="br-body"><p class="small">${esc(i.notes)}</p>${compatBlock(c)}
+    <div class="br-body"><div class="br-hero">${FG.prodImg(i.media, i.is_monitor ? "monitor" : i.kind, { size: "lg", name: i.name, flip })}
+      <div><p class="small">${esc(i.notes)}</p></div></div>${compatBlock(c)}
       ${i.price_checked ? "" : `<p class="small muted">Precio orientativo, sin comprobar hoy.</p>`}
       <div class="actions" style="justify-content:flex-start">
         ${i.is_monitor ? `<button type="button" class="ghost small" data-go="monitors">🖥️ Ver en Monitores</button>` :
@@ -940,6 +962,8 @@ function browseSection(groups) {
   if (!groups.length) return "";
   return `<section id="acc-browse" aria-labelledby="brTitle"><h2 id="brTitle">📚 Todos los productos por tipo</h2>
     <p class="muted small">Compara todo el catálogo de un vistazo: cada fila dice cuánto encaja con tus dispositivos. Pulsa una fila para ver detalles.</p>
+    <div class="disc-bar" id="discBar"><span class="small" id="discInfo">✨ Catálogo vivo: ${groups.reduce((n, g) => n + (g.discovered || 0), 0)} productos descubiertos en tiendas (los más vendidos y mejor valorados).</span>
+      <button type="button" class="secondary small" id="discRun">✨ Descubrir más productos</button></div>
     <div class="chips br-tabs" role="tablist" aria-label="Tipo de producto">
       <button class="chip" role="tab" aria-selected="true" data-kind="all">Todos (${groups.reduce((n, g) => n + g.count, 0)})</button>
       ${groups.map((g) => `<button class="chip" role="tab" aria-selected="false" data-kind="${g.kind}"
@@ -948,14 +972,15 @@ function browseSection(groups) {
     <div class="br-tools">
       <label>🔍 <span class="sr-only">Buscar</span><input type="search" id="brQ" placeholder="Filtrar: marca, bluetooth, mac…" autocomplete="off"></label>
       <label>Ordenar <select id="brSort"><option value="compat">Más compatible</option><option value="price">Más barato</option>
-        <option value="quality">Mejor calidad</option><option value="value">Calidad/precio</option></select></label>
+        <option value="quality">Mejor calidad</option><option value="value">Calidad/precio</option>
+        <option value="rating">Mejor valorados</option><option value="pop">Más vendidos</option><option value="new">Nuevos primero</option></select></label>
       <label><input type="checkbox" id="brFit" checked> Solo compatibles</label>
       <label><input type="checkbox" id="brHid"> Mostrar ocultos 🙈</label>
       <button class="ghost small" id="brLive">🔎 Buscar precio de los visibles</button>
     </div>
     <p class="small muted" id="brCount" aria-live="polite"></p>
     ${groups.map((g) => `<div class="br-group" data-kind="${g.kind}"><h3>${g.icon} ${esc(g.label)}
-        <span class="small muted">${g.fits} de ${g.count} encajan · desde ${eur(g.from_price)}</span></h3>
+        <span class="small muted">${g.fits} de ${g.count - (g.discovered || 0)} encajan${g.discovered ? ` · ${g.discovered} nuevos sin comprobar` : ""} · desde ${eur(g.from_price)}</span></h3>
       <ul class="br-list">${g.items.map(browseRow).join("")}</ul></div>`).join("")}
   </section>`;
 }
@@ -964,7 +989,8 @@ function bindBrowse(root, groups, reload) {
   const sec = root.querySelector("#acc-browse"); if (!sec) return;
   let kind = "all";
   const tabs = [...sec.querySelectorAll(".br-tabs [role=tab]")];
-  const apply = () => {
+  const apply = () => FG.fx ? FG.fx.flip(sec, ".br-row, .br-group", filter) : filter();
+  const filter = () => {
     const q = sec.querySelector("#brQ").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const fit = sec.querySelector("#brFit").checked, sort = sec.querySelector("#brSort").value, showHid = sec.querySelector("#brHid").checked;
     let shown = 0;
@@ -972,7 +998,8 @@ function bindBrowse(root, groups, reload) {
       const on = kind === "all" || g.dataset.kind === kind;
       const ul = g.querySelector(".br-list"), rows = [...ul.children];
       const key = (li) => sort === "price" ? +li.dataset.price : sort === "quality" ? -li.dataset.quality
-        : sort === "value" ? -(li.dataset.quality / li.dataset.price) : -li.dataset.compat;
+        : sort === "value" ? -(li.dataset.quality / li.dataset.price) : sort === "rating" ? -li.dataset.rating
+        : sort === "pop" ? -li.dataset.pop : sort === "new" ? -(li.dataset.disc * 10 + +li.dataset.rating) : -li.dataset.compat;
       rows.sort((a, b) => key(a) - key(b)).forEach((li) => ul.appendChild(li));
       let n = 0;
       rows.forEach((li) => {
@@ -999,6 +1026,7 @@ function bindBrowse(root, groups, reload) {
   });
   bindRowOpen(sec);
   bindFeedback(sec, () => apply());
+  bindDiscover(sec, () => kind, reload);
   sec.querySelector("#brQ").oninput = apply;
   sec.querySelector("#brHid").onchange = apply;
   sec.querySelector("#brSort").onchange = apply;
@@ -1016,6 +1044,7 @@ function bindBrowse(root, groups, reload) {
 function packCard(p) {
   const ids = p.items.map((o) => o.id);
   return `<article class="pack-card" aria-labelledby="pk-${p.id}">
+    <div class="pack-collage n${Math.min(4, p.items.length)}" aria-hidden="true">${p.items.slice(0, 4).map((o) => FG.prodImg(o.media, o.kind, { size: "sm" })).join("")}</div>
     <h3 id="pk-${p.id}">${esc(p.title)}</h3><p class="small muted">${esc(p.desc)}</p>
     <ul class="pack-items">${p.items.map((o) => `<li><span>${o.icon} ${esc(o.name)}<br><span class="small muted">${esc(o.kind_label)}${o.compat != null ? ` · compat. ${o.compat}/100` : ""}${o.quality ? ` · Q ${o.quality}` : ""}${o.liked ? " · 👍" : ""}</span></span>
       <b>${o.estimated ? "≈ " : ""}${eur(o.price)}</b></li>`).join("")}</ul>
@@ -1043,6 +1072,7 @@ function bindPacks() {
       }
       out.innerHTML = (r.note ? `<p class="small muted" role="note">ℹ️ ${esc(r.note)}</p>` : "") + (r.packs.length ? `<div class="pack-grid">${r.packs.map(packCard).join("")}</div>`
         : `<p class="muted">Con ${eur(budget)} no llega para nada compatible${r.cheapest ? `: lo más barato cuesta unos ${eur(r.cheapest)}` : ""}.</p>`);
+      FG.fx?.cards(out.querySelectorAll(".pack-card"));
       out.querySelectorAll("[data-pack-live]").forEach((b) => b.onclick = () => runLiveAll(JSON.parse(b.dataset.packLive), out, run, b));
       out.querySelectorAll("[data-pack-find]").forEach((b) => b.onclick = () => { $("#fq").value = b.dataset.packFind; $("#finder").requestSubmit(); $("#fq").scrollIntoView({ block: "start" }); });
       announce(`${r.packs.length} packs para ${eur(budget)}`);
@@ -1112,17 +1142,48 @@ async function viewAccessories() {
       $("#accLiveAll").onclick = (e) => runLiveAll([...new Set(liveIds)], out, load, e.target);
       out.querySelectorAll(".acc-nav a").forEach((a) => a.onclick = (e) => { e.preventDefault(); document.querySelector(a.getAttribute("href"))?.scrollIntoView({ behavior: "smooth" }); });
       out.querySelectorAll("[data-place]").forEach((b) => b.onclick = async () => {
-        const p = state.catalog.accessories.find((a) => a.id === b.dataset.place);
+        const p = state.accProducts?.[b.dataset.place] || state.catalog.accessories.find((a) => a.id === b.dataset.place);
+        if (!p) return;
         const type = KIND_TO_TYPE[p.kind];
         const ident = await api("/api/desk/identify", { method: "POST", body: { type, model: p.name, catalog_id: p.id } });
         state.deskItems.push({ id: uid(), type, model: p.name, specs: ident.specs, catalog_id: ident.catalog_id || p.id, ...(ident.dims ? { dims_auto: ident.dims } : {}) });
-        try { await saveDesk(); notify(`✓ ${p.name} añadido a tu escritorio`); } catch (e) { notify(`No se pudo guardar: ${e.message}`, { type: "error" }); return; }
+        try { await saveDesk(); } catch (e) { notify(`No se pudo guardar: ${e.message}`, { type: "error" }); return; }
+        await FG.fx?.flyToDesk(b);
+        notify(`✓ ${p.name} añadido a tu escritorio`);
+        state.justPlaced = state.deskItems.at(-1)?.id;  // el 3D lo hace aparecer con un pequeño salto
         go("desk");
       });
       bindResultActions(out, load);
+      FG.fx?.tilt(out.querySelector("#acc-missing .result.acc"));
+      FG.fx?.magnetic($("#accLiveAll"));
     } catch (e) { out.innerHTML = `<p class="error">Error: ${esc(e.message)}</p>`; }
   }
+  FG.fx?.magnetic($("#finder button[type=submit]"));
   load();
+}
+
+/* Catálogo vivo: «Descubrir más» busca lo más vendido y mejor valorado del tipo elegido (o de todos) */
+function bindDiscover(sec, currentKind, reload) {
+  const btn = sec.querySelector("#discRun"), info = sec.querySelector("#discInfo");
+  if (!btn) return;
+  api("/api/discover").then((s) => {
+    const last = Object.values(s.updated || {}).sort().at(-1);
+    if (last) info.insertAdjacentHTML("beforeend", ` <span class="muted">Renovado ${esc(ago(last))}.</span>`);
+  }).catch(() => {});
+  btn.onclick = async () => {
+    const kind = currentKind(), kinds = kind === "all" ? null : [kind];
+    btn.disabled = true; btn.setAttribute("aria-busy", "true");
+    btn.textContent = kind === "all" ? "✨ Buscando en todas las categorías…" : "✨ Buscando…";
+    announce("Buscando productos nuevos bien valorados…");
+    try {
+      const r = await api("/api/discover", { method: "POST", body: { kinds, force: true } });
+      const added = Object.values(r.kinds).reduce((n, k) => n + (k.added || 0), 0);
+      const photos = Object.values(r.kinds).reduce((n, k) => n + (k.photos_for_catalog || 0), 0);
+      notify(added ? `✨ ${added} productos bien valorados${photos ? ` y fotos para ${photos} del catálogo` : ""}` : "No he encontrado productos nuevos que cumplan las valoraciones mínimas",
+        { type: added ? "ok" : "info" });
+      await reload();
+    } catch (e) { notify("No se pudo descubrir: " + e.message, { type: "error" }); btn.disabled = false; btn.removeAttribute("aria-busy"); btn.textContent = "✨ Descubrir más productos"; }
+  };
 }
 
 VIEWS.desk = viewDesk;

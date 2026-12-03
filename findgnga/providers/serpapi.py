@@ -50,7 +50,9 @@ def parse(data: dict[str, Any]) -> list[dict[str, Any]]:
             "in_stock": None,
             "condition": "used" if r.get("second_hand_condition") else None,
             "old_price": r.get("extracted_old_price"),
-            "image": r.get("thumbnail"),
+            "image": r.get("thumbnail") or r.get("serpapi_thumbnail"),
+            "rating": r.get("rating"),
+            "reviews": r.get("reviews"),
         })
     return out
 
@@ -84,7 +86,8 @@ def parse_amazon(data: dict[str, Any]) -> list[dict[str, Any]]:
         out.append({"title": r.get("title", ""), "price": float(price),
                     "url": r.get("link_clean") or r.get("link"), "store_name": "Amazon.es",
                     "store_id": "amazon", "in_stock": None,
-                    "old_price": r.get("extracted_old_price"), "image": r.get("thumbnail")})
+                    "old_price": r.get("extracted_old_price"), "image": r.get("thumbnail"),
+                    "rating": r.get("rating"), "reviews": r.get("reviews")})
     return out
 
 

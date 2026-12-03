@@ -10,7 +10,7 @@ from datetime import date
 from typing import Any, Callable
 
 from . import desk as desk_mod
-from . import insights, storage
+from . import insights, media, storage
 from .providers.base import norm
 
 # --- tipos: palabras (sin tildes) → kind del catálogo
@@ -130,7 +130,7 @@ def parse(q: str) -> dict[str, Any]:
 
 def _docs(R: desk_mod.Recs) -> list[dict[str, Any]]:
     docs = []
-    for p in R.acc:
+    for p in R.acc + R.live:  # catálogo fijo + productos descubiertos en tiendas
         r = R.rec(p, p.get("notes", ""))
         docs.append({"kind": p["kind"], "p": p, "rec": r, "text": norm(f"{p['name']} {p.get('notes', '')} {p.get('search_query', '')}"),
                      "price": r["pricing"]["final_price"] or p["ref_price"], "quality": p.get("quality") or 50,
@@ -153,7 +153,8 @@ def _card(d: dict[str, Any], why: list[str]) -> dict[str, Any]:
             "notes": p.get("notes", ""), "price": d["price"], "price_checked": bool(d["rec"] and d["rec"]["pricing"]["final_price"]
                                                                                        and not d["rec"]["pricing"].get("estimated")),
             "quality": d["quality"], "compat": d["rec"]["compat"] if d["rec"] else None, "why": why,
-            "placeable": bool(d["rec"] and d["rec"]["placeable"]), "is_monitor": d["kind"] == "monitor"}
+            "placeable": bool(d["rec"] and d["rec"]["placeable"]), "is_monitor": d["kind"] == "monitor",
+            "media": (d["rec"] or {}).get("media") or media.thumb(p["id"]), "discovered": bool(p.get("discovered"))}
 
 
 def find(q: str, desk: dict[str, Any] | None = None, today: date | None = None, limit: int = 30,
@@ -268,8 +269,9 @@ def related(product_id: str, desk: dict[str, Any] | None = None, today: date | N
 
     def mini(c: dict[str, Any], why: str) -> dict[str, Any]:
         q = c["p"]
-        return {"id": q["id"], "icon": q.get("icon", "🧩"), "name": q["name"], "price": c["price"], "quality": q.get("quality"),
-                "compat": round(c["compat"][0]) if kind in desk_mod.COMPAT or q["kind"] in desk_mod.COMPAT else None, "why": why}
+        return {"id": q["id"], "kind": q["kind"], "icon": q.get("icon", "🧩"), "name": q["name"], "price": c["price"], "quality": q.get("quality"),
+                "compat": round(c["compat"][0]) if kind in desk_mod.COMPAT or q["kind"] in desk_mod.COMPAT else None, "why": why,
+                "media": media.thumb(q["id"], R.media, q)}
 
     same = [c for c in (R.ranked(kind) if kind in desk_mod.COMPAT else _plain(R, kind)) if c["p"]["id"] != product_id]
     alts = []

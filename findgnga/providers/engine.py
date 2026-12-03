@@ -25,7 +25,8 @@ from .. import settings as settings_mod
 from .. import storage
 from ..pricing import live
 from ..pricing.core import price_offer
-from . import price_index, chollometro, idealo, serpapi, stores, verify
+from .. import media
+from . import aliexpress, price_index, chollometro, idealo, serpapi, stores, verify
 from .base import norm, condition_of, is_bundle, is_second_hand_site, matcher, new_client, price_band, resolve_store
 
 PROVIDERS = [
@@ -43,6 +44,9 @@ PROVIDERS = [
      "desc": "Lectura directa de idealo.es. Idealo suele bloquear a los programas (responde 403): usa «Idealo vía Google»."},
     {"id": "stores", "name": "Tiendas directamente", "needs_key": False, "beta": True,
      "desc": "Busca en Amazon, PcComponentes, MediaMarkt… leyendo sus datos estructurados."},
+    {"id": "aliexpress", "name": "AliExpress (API oficial de afiliados)", "needs_key": True, "beta": True,
+     "desc": "Productos muy vendidos y bien valorados de AliExpress, con precio con IVA para España. Requiere App Key y "
+             "App Secret gratuitos del portal de afiliados. Las marcas sólo cuentan si las vende su tienda oficial."},
     {"id": "watched", "name": "URLs vigiladas", "needs_key": False, "beta": False,
      "desc": "Vuelve a comprobar las fichas de producto que guardaste."},
 ]
@@ -62,7 +66,17 @@ def find_product(product_id: str) -> tuple[dict[str, Any], str] | None:
         for p in storage.load_catalog(name):
             if p["id"] == product_id:
                 return p, cat
+    if product_id.startswith("live-"):  # producto del «catálogo vivo» (descubierto en tiendas)
+        from .. import discover
+        p = discover.find(product_id)
+        if p:
+            return p, "accessory"
     return None
+
+
+def aliexpress_keys(cfg: dict[str, Any]) -> tuple[str, str, str] | None:
+    k, s = cfg.get("aliexpress_app_key"), cfg.get("aliexpress_app_secret")
+    return (k, s, cfg.get("aliexpress_tracking_id") or "") if k and s else None
 
 
 def _snapshot_hook(folder: Path):
@@ -149,6 +163,13 @@ async def collect(product: dict[str, Any], cfg: dict[str, Any], snapshot_dir: Pa
             tasks.append(_timed("stores", stores.search(client, query)))
         if "watched" in enabled:
             tasks.append(_timed("watched", _run_watched(client, product["id"])))
+        if "aliexpress" in enabled:
+            keys = aliexpress_keys(cfg)
+            if keys:
+                tasks.append(_timed("aliexpress", aliexpress.search(client, query, *keys)))
+            else:
+                status["aliexpress"] = {"ok": False, "raw": 0, "skipped": True,
+                                        "error": "Sin claves de AliExpress (opcional, en Ajustes)"}
         results = await asyncio.gather(*tasks)
     listings = []
     for name, items, st in results:
@@ -265,7 +286,8 @@ def save(product_id: str, priced: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "verified": (o.get("verification") or {}).get("status"), "confidence": o.get("confidence"),
                     "warnings": o.get("warnings", []), "seen_in": o.get("seen_in", []),
                     "suspicious": o.get("suspicious", False), "bundle": o.get("bundle", False),
-                    "old_price": o.get("old_price"), "dead_link": o.get("dead_link", False)})
+                    "old_price": o.get("old_price"), "dead_link": o.get("dead_link", False),
+                    "image": media.safe_url(o.get("image"))})
     storage.write_user("offers", kept + new)
     hist = storage.read_user("price_history", [])
     for o in best.values():
@@ -349,6 +371,7 @@ async def live_search(product_id: str, force: bool = False, dry_run: bool = Fals
         fresh_stores = {a["store"] for a in accepted if not a.get("reference")}
         if not dry_run:
             price_index.remember(product_id, accepted)
+            media.remember(product_id, [a for a in accepted if not a.get("from_index")])
         failed = {k for k, v in status.items() if not v.get("ok")}
         old = [{**o, "seen_by": o.get("provider"), "provider": "index"}
                for o in price_index.recall(product_id, fresh_stores, failed)]
@@ -365,7 +388,7 @@ async def live_search(product_id: str, force: bool = False, dry_run: bool = Fals
         async with new_client(timeout=12) as client:
             await verify.verify_top(client, merged, int(cfg["verify_top"]))
     priced = _price_all(product, category, merged)
-    verify.assess(priced, ref=product.get("msrp") or product.get("ref_price"))
+    verify.assess(priced, ref=product.get("msrp") or product.get("ref_price"), product_name=product.get("name", ""))
     priced.sort(key=sort_key)
     if not dry_run:
         save(product_id, priced)

@@ -85,7 +85,7 @@ function alertRow(r) {
   const id = esc(r.product_id);
   return `<li class="alert-row ${cls}">
     <div class="alert-head">
-      <span class="alert-name">${r.icon} <b>${esc(r.name)}</b></span>
+      <span class="alert-name">${FG.prodImg(r.media, r.kind || (r.category === "monitor" ? "monitor" : r.category === "console" ? "console" : "other"), { size: "sm" })} <b>${esc(r.name)}</b></span>
       <span class="status-badge ${cls}"><span aria-hidden="true">${ic}</span> ${txt}</span>
     </div>
     <div class="alert-nums">
@@ -118,6 +118,7 @@ async function viewPanel() {
       (PVP u <b>orientativo</b>) y sólo cuentan precios fiables: sin tiendas sospechosas ni precios imposibles.</p>
     <div id="panelOut">${skeleton("cards", { n: 3, label: "Cargando tu panel…" })}</div>`;
   const out = $("#panelOut");
+  let first = true;
   async function load() {
     try {
       const [al, m] = await Promise.all([api("/api/alerts"), api("/api/metrics")]);
@@ -169,6 +170,7 @@ async function viewPanel() {
         </section>
       </div>`;
       bindResultActions(out, load);
+      if (first) { first = false; FG.fx?.livePanel(out); }
       $("#askNotif") && ($("#askNotif").onclick = async () => {
         const p = await Notification.requestPermission();
         toast(p === "granted" ? "Avisos activados" : "Avisos no activados"); load();

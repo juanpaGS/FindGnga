@@ -1,6 +1,6 @@
 # FindGnga — contexto para Claude
 
-Buscador local de gangas tecnológicas en España (v1.0). Foco actual: **PS5, monitores y accesorios**
+Buscador local de gangas tecnológicas en España (v1.1). Foco actual: **PS5, monitores y accesorios**
 para Black Friday, adaptados al escritorio del usuario. El usuario aprende el ecosistema Claude: añadir "ficha" breve al usar
 una herramienta por primera vez en el proyecto (ver preferencias del usuario).
 
@@ -8,7 +8,7 @@ una herramienta por primera vez en el proyecto (ver preferencias del usuario).
 - Python ≥3.10 + FastAPI (`findgnga/`), web sin build (`web/`: index.html, app.js, desk-view.js, panel.js, desk3d.js, styles.css).
 - 3D: Three.js r160 copiado en `web/vendor/three/` (import map en index.html; sin npm ni CDN).
 - `./run.sh` (macOS/Linux) · `run.bat` (Windows) → http://127.0.0.1:8000
-- Tests: `.venv/bin/python -m pytest -q` (126 tests). CI: `.github/workflows/tests.yml`.
+- Tests: `.venv/bin/python -m pytest -q` (139 tests). CI: `.github/workflows/tests.yml`.
 - CLI: `python -m findgnga.cli refresh|diagnose|doctor|export|import|checkshop|demo`.
 
 ## Mapa del código
@@ -83,3 +83,12 @@ una herramienta por primera vez en el proyecto (ver preferencias del usuario).
   navegador, insignia en la pestaña); en Accesorios packs, 👍/🙈, historial al abrir fila; foto en Mi escritorio.
   Diseño según skill ui-ux-pro-max: variantes `data-look` cristal (defecto) / bento / oled en ⚙️ Ajustes → 🎨 Estilo visual
   (localStorage `findgnga-look`), `prefers-reduced-transparency`, objetivos ≥44 px en `pointer: coarse`.
+- v1.1 fotos y catálogo vivo: `media.py` guarda SÓLO el enlace de la foto + valoración (`data/user/media.json`, nunca
+  imágenes); la web (`media.js`, `FG.prodImg`) la carga de la tienda con `referrerpolicy=no-referrer` y, si falla,
+  ilustración SVG por tipo. `discover.py` = catálogo vivo (`data/user/discovered.json`, ids `live-*`, cada `discover_days`):
+  PcComponentes sin clave (≥4,5★/25 opiniones), SerpApi (≥4,5★/150), AliExpress (≥92 %/500 ventas); rechaza packs
+  (`COMBO`); si coincide con el catálogo fijo sólo aporta foto. Los `live-*` no tienen ficha → compat «¿compat.?»
+  (no cuentan en «encajan»). `providers/aliexpress.py` = API oficial de afiliados (firma HMAC-SHA256; BETA, sin probar
+  con datos reales); marca fuera de tienda oficial → «Posible imitación», `suspicious`. Claves en ⚙️ Ajustes (enmascaradas).
+  `motion.js` (`FG.fx`) con GSAP 3.15 + Flip en `web/vendor/gsap`: flyToDesk, priceDrop, grow (sólo transform), flip de
+  listas, tilt, magnetic, livePanel; se apaga con reduced-motion/pestaña oculta. `POST /api/discover` (403 en demo).

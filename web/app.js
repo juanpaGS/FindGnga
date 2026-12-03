@@ -688,6 +688,8 @@ function outFor(root, attr, pid) {
 }
 
 async function runLive(pid, root, reload, { quiet = false } = {}) {
+  const cardOf = () => root.querySelector(`[data-live="${CSS.escape(pid)}"]`)?.closest("article");
+  const before = parseEur(cardOf()?.querySelector(".price .final")?.textContent);  // para «el precio cae»
   state.live[pid] = { loading: true };
   const out = outFor(root, "data-live-out", pid);
   const btn = root.querySelector(`[data-live="${CSS.escape(pid)}"]`);
@@ -701,7 +703,7 @@ async function runLive(pid, root, reload, { quiet = false } = {}) {
     if (r.error) toast("La búsqueda falló: " + r.error, { type: "error" });
     else announce(r.listings?.length ? `${r.listings.length} ofertas válidas. Mejor precio: ${eur(r.best?.final_price)}${r.best ? " en " + r.best.store_name : ""}` : "No se encontraron ofertas válidas");
   }
-  if (!quiet) await reload();
+  if (!quiet) { await reload(); if (!r.error) FG.fx?.priceDrop(cardOf(), before); }
 }
 
 async function runPredict(pid, root, saved = 0) {
@@ -962,6 +964,22 @@ async function viewSettings() {
       <label for="akey" class="sr-only">Clave de Anthropic</label>
       <div class="row"><input type="text" id="akey" autocomplete="off" spellcheck="false" placeholder="${st.anthropic_key_set ? "Guardada (" + esc(st.anthropic_key_hint) + ") – escribe otra para cambiarla" : "Pega aquí tu clave sk-ant-…"}">
         <div><button type="button" class="primary" id="saveAKey">Guardar</button> ${st.anthropic_key_set ? `<button type="button" class="ghost" id="delAKey">Quitar</button>` : ""}</div></div></div>
+    <div class="panel" style="margin-top:12px"><h3>🛒 AliExpress y catálogo vivo (opcional)</h3>
+      <p class="small">FindGnga amplía 🧩 Accesorios con productos muy valorados y vendidos de PcComponentes (sin clave), Google Shopping
+        (con tu SerpApi) y AliExpress. AliExpress se consulta SÓLO por su API oficial de afiliados (alta gratuita en
+        <a href="https://portals.aliexpress.com" target="_blank" rel="noopener">portals.aliexpress.com</a>); nunca se lee su web.
+        Las claves se guardan sólo en tu ordenador. <span class="badge b-est">beta</span></p>
+      <div class="key-grid">
+        ${[["aliexpress_app_key", "aek", "App Key"], ["aliexpress_app_secret", "aes", "App Secret"]].map(([k, id, label]) => `
+        <label for="${id}">${label}</label>
+        <div class="row"><input type="text" id="${id}" autocomplete="off" spellcheck="false" placeholder="${st[k + "_set"] ? "Guardada (" + esc(st[k + "_hint"]) + ") – escribe otra para cambiarla" : "Pega aquí tu " + label}">
+          <div><button type="button" class="primary" data-savekey="${k}" data-input="${id}">Guardar</button> ${st[k + "_set"] ? `<button type="button" class="ghost" data-delkey="${k}">Quitar</button>` : ""}</div></div>`).join("")}
+        <label for="aetid">Tracking ID (opcional)</label>
+        <input type="text" id="aetid" autocomplete="off" spellcheck="false" value="${esc(st.aliexpress_tracking_id || "")}" placeholder="p. ej. findgnga">
+      </div>
+      <label style="margin-top:8px">Renovar el catálogo vivo de cada tipo como mucho cada <input type="number" id="discd" min="1" max="60" value="${st.discover_days ?? 7}" style="width:70px;display:inline-block"> días</label>
+      <p class="small muted">Reglas: en AliExpress sólo entran anuncios con ≥ 92 % de valoraciones positivas y ≥ 500 ventas; los productos de marca
+        sólo cuentan si los vende la tienda oficial (si no, «⚠️ Posible imitación» y nunca son el mejor precio). Entrega orientativa 7–15 días.</p></div>
     <div class="panel" style="margin-top:12px"><h3>Fuentes</h3>
       ${st.provider_info.map((p) => `<label class="src"><input type="checkbox" data-prov="${p.id}" ${st.providers[p.id] ? "checked" : ""}>
         <b>${esc(p.name)}</b>${p.beta ? ` <span class="badge b-est">beta</span>` : ""}<br><span class="small muted">${esc(p.desc)}</span></label>`).join("")}
@@ -1060,6 +1078,14 @@ async function viewSettings() {
     if (!k) { $("#serr").textContent = "Pega primero la clave de Anthropic"; $("#akey").focus(); return; }
     if (await save({ anthropic_key: k })) { await viewSettings(); $("#akey")?.focus(); }
   };
+  app.querySelectorAll("[data-savekey]").forEach((b) => b.onclick = async () => {
+    const inp = $("#" + b.dataset.input), k = inp.value.trim();
+    if (!k) { $("#serr").textContent = "Pega primero la clave"; inp.focus(); return; }
+    if (await save({ [b.dataset.savekey]: k })) { await viewSettings(); $("#" + b.dataset.input)?.focus(); }
+  });
+  app.querySelectorAll("[data-delkey]").forEach((b) => b.onclick = async () => { if (await save({ [b.dataset.delkey]: "" })) await viewSettings(); });
+  $("#aetid").onchange = (e) => save({ aliexpress_tracking_id: e.target.value.trim() });
+  $("#discd").onchange = (e) => save({ discover_days: Math.max(1, Math.min(60, +e.target.value || 7)) });
   $("#delAKey") && ($("#delAKey").onclick = async () => { if (await save({ anthropic_key: "" })) { await viewSettings(); $("#akey")?.focus(); } });
   bindResultActions(app, () => {});
   $("#delKey") && ($("#delKey").onclick = async () => { if (await save({ serpapi_key: "" })) { await viewSettings(); $("#key")?.focus(); } });

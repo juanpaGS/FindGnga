@@ -29,7 +29,8 @@ ALERTS = {"acc-logitech-mx-master-3s": 0.85, "acc-hyperx-cloud-iii": 0.9}  # ale
 HISTORY = ("acc-logitech-mx-master-3s", "acc-hyperx-cloud-iii", "acc-webcam-c920", "acc-monitor-arm")
 BLOCKED = {  # (método, prefijo de ruta) que en demo no se ejecutan
     ("PUT", "/api/settings"), ("POST", "/api/live/"), ("POST", "/api/offers"), ("POST", "/api/alerts/check"),
-    ("POST", "/api/desk/photo"), ("POST", "/api/backup"), ("POST", "/api/shopcheck"), 
+    ("POST", "/api/desk/photo"), ("POST", "/api/backup"), ("POST", "/api/shopcheck"),
+    ("POST", "/api/discover"),
 }
 
 

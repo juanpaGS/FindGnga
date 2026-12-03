@@ -23,7 +23,7 @@ from contextlib import asynccontextmanager
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-from . import bundle, demo, finder, insights, search, shopcheck, storage, vision
+from . import bundle, demo, discover, finder, insights, search, shopcheck, storage, vision
 from . import settings as settings_mod
 from .pricing import deals, live
 from .providers import engine, serpapi
@@ -248,6 +248,10 @@ class SettingsIn(BaseModel):
     serpapi_cache_hours: float | None = Field(None, ge=0, le=72)
     alerts_auto_hours: float | None = Field(None, ge=0, le=168)
     anthropic_key: str | None = None  # None = no cambiar; "" = borrar
+    aliexpress_app_key: str | None = None
+    aliexpress_app_secret: str | None = None
+    aliexpress_tracking_id: str | None = None
+    discover_days: float | None = Field(None, ge=1, le=60)
 
 
 class TargetIn(BaseModel):
@@ -536,6 +540,26 @@ def api_desk_photo(p: PhotoIn) -> dict[str, Any]:
 def api_related(product_id: str) -> dict[str, Any]:
     """Alternativas y productos que combinan con uno del catálogo."""
     return finder.related(product_id)
+
+
+class DiscoverIn(BaseModel):
+    kinds: list[str] | None = None  # None = todos los tipos
+    force: bool = False             # True = aunque se renovara hace poco
+
+
+@app.get("/api/discover")
+def api_discover_status() -> dict[str, Any]:
+    """Estado del catálogo vivo: cuántos productos descubiertos hay por tipo y cuándo se renovó."""
+    return discover.status()
+
+
+@app.post("/api/discover")
+async def api_discover(d: DiscoverIn) -> dict[str, Any]:
+    """Busca en las tiendas lo más vendido y mejor valorado de cada tipo y lo añade al catálogo."""
+    bad = [k for k in d.kinds or [] if k not in discover.KINDS]
+    if bad:
+        raise HTTPException(422, f"Tipo desconocido: {', '.join(bad)}")
+    return await discover.run(d.kinds, force=d.force)
 
 
 @app.get("/api/accessories")

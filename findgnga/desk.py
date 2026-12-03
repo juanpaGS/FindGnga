@@ -17,7 +17,7 @@ import math
 from datetime import date
 from typing import Any, Callable
 
-from . import devices, search, storage
+from . import devices, discover, media, search, storage
 from .scoring.monitors import evaluate
 
 ITEM_TYPES = ("monitor", "laptop", "desktop", "ps5", "keyboard", "mouse", "phone", "tablet", "light", "mousepad",
@@ -387,7 +387,9 @@ class Recs:
     def __init__(self, ctx: Ctx, today: date | None):
         self.ctx, self.today = ctx, today
         self.acc = storage.load_catalog("accessories")
-        self.by_id = {a["id"]: a for a in self.acc}
+        self.media = media.all_media()
+        self.live = discover.items()  # catálogo vivo: explorador y buscador, nunca en «lo que te falta»
+        self.by_id = {a["id"]: a for a in self.acc + self.live}
         self.out: dict[str, list[dict[str, Any]]] = {k: [] for k, *_ in SECTIONS}
         self.seen: set[str] = set()
         self._prices: dict[str, dict[str, Any]] = {}
@@ -399,8 +401,16 @@ class Recs:
 
     def rec(self, p: dict[str, Any], reason: str, for_items: list[dict[str, Any]] | None = None, prio: int = 2,
             compat: Compat | None = None) -> dict[str, Any]:
-        c = compat or (COMPAT[p["kind"]](p.get("specs", {}), self.ctx) if p["kind"] in COMPAT else None)
+        live = p.get("discovered")
+        # lo descubierto no trae ficha técnica: su compatibilidad queda «sin confirmar» (no se inventa)
+        c = None if live else compat or (COMPAT[p["kind"]](p.get("specs", {}), self.ctx) if p["kind"] in COMPAT else None)
+        m = dict(self.media.get(p["id"]) or {})
+        if live:
+            m = {"image": live.get("image"), "image_source": live.get("store_name"), "image_page": live.get("url"),
+                 "rating": live.get("rating"), "reviews": live.get("reviews"), "sales": live.get("sales"),
+                 "positive": live.get("positive"), "rating_source": live.get("store_name"), **m}
         return {"product": p, "reason": reason, "priority": prio, "pricing": self.pricing(p),
+                "media": m or None, "discovered": bool(live), "compat_unknown": bool(live),
                 "for": [i["id"] for i in (for_items or [])], "links": search.store_links(p["search_query"]),
                 "placeable": p["kind"] in PLACE_TYPE, "place_type": PLACE_TYPE.get(p["kind"]),
                 "quality": p.get("quality"), "badges": [],
@@ -464,7 +474,7 @@ def _browse(self: "Recs") -> list[dict[str, Any]]:
     owned = {i.get("catalog_id") for i in self.ctx.items if i.get("catalog_id")}
     groups = []
     for kind, (icon, label) in KIND_LABELS.items():
-        prods = [p for p in self.acc if p["kind"] == kind]
+        prods = [p for p in self.acc if p["kind"] == kind] + [p for p in self.live if p["kind"] == kind]
         if not prods:
             continue
         items = []
@@ -476,8 +486,9 @@ def _browse(self: "Recs") -> list[dict[str, Any]]:
         # compatibles primero, luego calidad por euro (orientativo)
         items.sort(key=lambda r: (r["owned"], -(r["compat"]["score"] if r["compat"] else 80),
                                   -(r["quality"] or 50) / max(r["pricing"]["final_price"] or r["product"]["ref_price"], 1) * 100))
-        fits = [r for r in items if not r["compat"] or r["compat"]["score"] >= 60]
+        fits = [r for r in items if (r["compat"]["score"] >= 60 if r["compat"] else not r["discovered"])]  # descubiertos: sin confirmar
         groups.append({"kind": kind, "icon": icon, "label": label, "items": items, "count": len(items), "fits": len(fits),
+                       "discovered": sum(1 for r in items if r["discovered"]),
                        "from_price": min((r["pricing"]["final_price"] or r["product"]["ref_price"]) for r in items)})
     return groups
 

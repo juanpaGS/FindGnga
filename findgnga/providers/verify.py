@@ -20,6 +20,7 @@ import httpx
 
 from .. import shopcheck, storage
 from ..pricing import live
+from . import aliexpress
 
 UNVERIFIABLE_HOSTS = ("google.", "chollometro.com/ofertas", "chollometro.com/share")
 MARKETPLACE_HINTS = ("aliexpress", "ebay", "marketplace", "vendido por terceros", "fulfilled")
@@ -164,7 +165,7 @@ def shop_risk(o: dict[str, Any], ref: float | None) -> dict[str, Any] | None:
                                  extra=(o.get("verification") or {}).get("shop_signals"))
 
 
-def assess(offers: list[dict[str, Any]], ref: float | None = None) -> None:
+def assess(offers: list[dict[str, Any]], ref: float | None = None, product_name: str = "") -> None:
     """Añade 'warnings', 'suspicious' y 'confidence' (0-100) a cada oferta.
 
     ``ref`` es el precio oficial/de referencia del producto (para el detector de estafas).
@@ -222,5 +223,12 @@ def assess(offers: list[dict[str, Any]], ref: float | None = None) -> None:
         if o.get("inflated"):
             score -= 10
             w.append(f"Precio inflado: {str(round(o['inflated'], 1)).replace('.', ',')}× el precio oficial (escasez o reventa). Si puedes, espera.")
+        if aliexpress.is_aliexpress(o):
+            ae_w, block, delta = aliexpress.review(o, product_name)
+            w = ae_w + [x for x in w if not x.startswith("Vendedor externo")]
+            score += delta
+            if block:  # marca sin tienda oficial: nunca puede ser «el mejor precio»
+                o["suspicious"] = True
+                o["imitation_risk"] = True
         o["warnings"] = w
         o["confidence"] = max(0, min(100, score))

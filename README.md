@@ -3,7 +3,7 @@
 Proyecto personal: una web **local** (FastAPI + HTML/JS sin build) que no busca «el más barato» a secas,
 sino **el mejor equilibrio calidad/precio para lo que ya tienes en tu escritorio**, y te avisa cuando baja.
 
-**Qué hace (v1.0)**
+**Qué hace (v1.1)**
 
 | | |
 |---|---|
@@ -17,6 +17,10 @@ sino **el mejor equilibrio calidad/precio para lo que ya tienes en tu escritorio
 | 🏬 **Visto en tiendas** | Índice propio de anuncios: si una fuente falla hoy, se usa su último precio (marcado). |
 | 🛡️ **¿Es fiable?** | Detector de tiendas falsas (dominio, precio, pago, IBAN, RDAP). |
 | 📊 **Mi panel** | Ahorro encontrado, alertas, fuentes que más ahorran y consumo de SerpApi. |
+| 🖼️ **Fotos de producto** | La foto se carga directamente desde la tienda (PcComponentes, Google Shopping, AliExpress): FindGnga sólo guarda el **enlace**, nunca descarga imágenes. Si falla, sale una ilustración propia del tipo. |
+| ✨ **Catálogo vivo** | «Descubrir más productos» añade a 🧩 Accesorios lo más vendido y mejor valorado de cada tipo (≥ 4,5★ con muchas opiniones). Marcados «✨ Nuevo» y «¿compat.?» (sin ficha técnica). |
+| 🌏 **AliExpress (beta)** | Sólo por su API oficial de afiliados (claves en ⚙️ Ajustes). ≥ 92 % positivas y ≥ 500 ventas; una marca fuera de su tienda oficial es «⚠️ Posible imitación» y nunca el mejor precio. |
+| 🎬 **Animaciones** | GSAP + Flip: la foto vuela a tu mesa, el precio cae con destello si es ganga, listas que se reordenan deslizándose, ficha que crece, panel que cuenta. Todo se apaga con *reducir movimiento*. |
 | 🧪 **Modo demo** | `python -m findgnga.cli demo` enseña la app con datos de ejemplo sin tocar los tuyos. |
 
 Los precios de referencia del catálogo de accesorios son **orientativos**; los de la demo son **inventados** y
@@ -27,7 +31,7 @@ están marcados como tales.
 ```mermaid
 flowchart LR
   subgraph Web["web/ (sin build)"]
-    UI["index.html · app.js<br/>desk-view.js · panel.js"]
+    UI["index.html · app.js<br/>desk-view.js · panel.js<br/>media.js · motion.js (GSAP)"]
     D3["desk3d.js (Three.js)"]
   end
   subgraph API["findgnga/main.py (FastAPI)"]
@@ -41,16 +45,19 @@ flowchart LR
     E["providers/engine.py<br/>búsqueda multi-fuente"]
     VR["verify.py · shopcheck.py<br/>precio real y fiabilidad"]
     PI["price_index.py<br/>índice propio"]
+    DS["discover.py · media.py<br/>catálogo vivo · enlaces de fotos"]
   end
   subgraph Fuentes
     SA["SerpApi<br/>(Google Shopping, Amazon, eBay)"]
     PC["PcComponentes · Chollometro<br/>Rebuy · tiendas"]
     AN["API de Anthropic<br/>(Claude, visión)"]
+    AE["API de afiliados<br/>de AliExpress"]
   end
   DATA[("data/*.json catálogo<br/>data/user/ tus datos")]
   UI -->|fetch /api| API
   D3 --- UI
-  E --> SA & PC
+  E --> SA & PC & AE
+  DS --> PC & SA & AE
   E --> VR --> PI
   V --> AN
   F & B & DK & I & S --> DATA
@@ -60,7 +67,9 @@ flowchart LR
 - **Sin base de datos ni build**: todo son JSON en `data/` (catálogo, versionado) y `data/user/` (tuyo, en `.gitignore`).
 - **Honestidad de precios**: los precios no comprobados se marcan «orientativo»; los anuncios de tiendas sospechosas
   nunca son «el mejor»; si una fuente falla se muestra el último precio con su fecha.
-- **Claves**: SerpApi y Anthropic se guardan sólo en `data/user/settings.json` desde ⚙️ Ajustes (o por variables de
+- **Fotos sin descargar**: `data/user/media.json` sólo guarda el enlace de la foto y la valoración; el navegador la pide a la tienda
+  con `referrerpolicy="no-referrer"` y carga diferida.
+- **Claves**: SerpApi, Anthropic y AliExpress se guardan sólo en `data/user/settings.json` desde ⚙️ Ajustes (o por variables de
   entorno `SERPAPI_KEY` / `ANTHROPIC_API_KEY`). La foto sólo sale del ordenador al pulsar «Analizar» y no se guarda.
 
 ## Diseño de la interfaz
@@ -281,8 +290,10 @@ findgnga/
   desk.py, devices.py  escritorio, catálogo de modelos y compatibilidad
   search.py            ranking de monitores y PS5
   scoring/monitors.py  notas de calidad y compatibilidad (con motivos)
+  discover.py          catálogo vivo (lo más vendido y mejor valorado por tipo)
+  media.py             enlaces de fotos y valoraciones (sin descargar imágenes)
   pricing/             precio final (envío, cupones), lectura en la tienda, Chollometro
-  providers/           búsqueda multi-fuente: engine, serpapi, pccomponentes, rebuy, chollometro, verify…
+  providers/           búsqueda multi-fuente: engine, serpapi, pccomponentes, rebuy, aliexpress (API oficial, beta), chollometro, verify…
   price_index.py       índice propio de anuncios
   shopcheck.py         detector de tiendas falsas
   predict.py           predicción de bajadas y plan de ahorro
@@ -290,7 +301,8 @@ findgnga/
   cli.py               refresh / diagnose / doctor / export / import / checkshop / demo
 data/                  catálogos editables (monitores, consolas, accesorios, tiendas, eventos, mesas)
   user/                tus datos (no se sube a git)
-web/                   interfaz: app.js, desk-view.js, panel.js, desk3d.js, styles.css
+web/                   interfaz: app.js, desk-view.js, panel.js, media.js, motion.js, desk3d.js, styles.css
+  vendor/              Three.js r160 y GSAP 3 + Flip copiados (sin CDN ni npm)
 tests/                 pytest
 ```
 

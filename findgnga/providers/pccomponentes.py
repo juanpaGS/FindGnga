@@ -38,7 +38,10 @@ def parse(data: dict[str, Any]) -> list[dict[str, Any]]:
             "in_stock": None if stock is None and not delivery else bool(stock) or delivery.get("availabilityCode") == 1,
             "condition": "used" if "reacondicionado" in (a.get("name") or "").lower() else "new",
             "rating": a.get("ratingAvg"),
-            "image": ((a.get("images") or {}).get("medium") or {}).get("path"),
+            "reviews": a.get("ratingCount"),
+            "brand": a.get("brandName"),
+            # la foto grande (530 px) se carga en la web directamente desde PcComponentes
+            "image": ((a.get("images") or {}).get("large") or (a.get("images") or {}).get("medium") or {}).get("path"),
             "direct": True,
         })
     return out

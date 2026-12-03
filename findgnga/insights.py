@@ -11,7 +11,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from . import search, storage
+from . import media, search, storage
 from . import settings as settings_mod
 from .providers import engine, price_index, serpapi
 
@@ -97,6 +97,7 @@ def _alert_row(pid: str, target: float, log: dict[str, Any]) -> dict[str, Any] |
                                                                     if category == "console" else "🧩"),
             "category": category, "target": target, "current": current, "ref_price": product.get("ref_price"),
             "status": status, "gap": round(current - target, 2) if current is not None else None,
+            "media": media.thumb(pid, product=product), "kind": product.get("kind"),
             "store": best.get("store_name"), "url": best.get("url"), "checked_at": best.get("checked_at"),
             "last_hit": log.get(pid), "history": history(pid)}
 

@@ -17,7 +17,7 @@ FILE = "price_index"
 MAX_PER_PRODUCT = 80
 KEEP_DAYS = 21      # se borra lo más viejo
 REUSE_DAYS = 10     # sólo se reutiliza lo visto en los últimos días
-FIELDS = ("provider", "title", "price", "url", "store_id", "store_name", "condition", "shipping", "marketplace", "gtin")
+FIELDS = ("provider", "title", "price", "url", "store_id", "store_name", "condition", "shipping", "marketplace", "gtin", "image")
 
 
 def _now() -> datetime:

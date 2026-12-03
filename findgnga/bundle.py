@@ -9,7 +9,7 @@ from datetime import date
 from typing import Any
 
 from . import desk as desk_mod
-from . import finder, insights
+from . import finder, insights, media
 
 PRIO_WEIGHT = {1: 1.6, 2: 1.2, 3: 0.9}
 NEUTRAL_COMPAT = 70
@@ -57,7 +57,7 @@ def build(budget: float, goal: str = "auto", desk: dict[str, Any] | None = None,
             opts.append({"id": p["id"], "kind": kind, "icon": p.get("icon", "🧩"), "name": p["name"], "price": round(c["price"], 2),
                          "quality": p.get("quality"), "compat": None if blind else round(compat), "util": util, "prio": prio,
                          "kind_label": desk_mod.KIND_LABELS.get(kind, ("", kind))[1], "liked": why,
-                         "estimated": R.pricing(p)["estimated"]})
+                         "estimated": R.pricing(p)["estimated"], "media": media.thumb(p["id"], R.media, p)})
         if opts:
             groups.append(sorted(opts, key=lambda o: -o["util"])[:6])
 
